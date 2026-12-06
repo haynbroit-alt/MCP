@@ -111,7 +111,7 @@ journal.append(attest(moi, jeton_ap2, "cart_mandate", {"commande": "C-1"}))  # j
 verify_attestation(journal.find(jeton_ap2)[0]["entry"]["attestation"], jeton_ap2)   # True
 tete = journal.head()     # tête signée à publier ou faire contresigner, pour figer l'historique
 ```
-Le jeton n'est pas stocké, seulement son empreinte SHA-256. Aucune dépendance au SDK AP2. Tests : `python3 test_ap2.py` (24 tests dont 13 attaques). Limite : prouve **quel** jeton existait et **quand** il a été attesté, pas que la signature ES256 d'origine était valide (à vérifier avec le SDK AP2 avant d'attester).
+Le jeton n'est pas stocké, seulement son empreinte SHA-256. **Heure prouvée** : l'heure écrite par l'attesteur n'est qu'une déclaration ; `proven_attestation_time` renvoie l'heure « au plus tard » garantie par k témoins indépendants qui ont cosigné le journal de transparence (expérimental, `test_horodatage.py`). Aucune dépendance au SDK AP2. Tests : `python3 test_ap2.py` (24 tests dont 13 attaques). Limite : prouve **quel** jeton existait et **quand** il a été attesté, pas que la signature ES256 d'origine était valide (à vérifier avec le SDK AP2 avant d'attester).
 
 ## Démo complète (nécessite le dépôt : `git clone https://github.com/haynbroit-alt/MCP && cd MCP`)
 ```bash
@@ -119,6 +119,7 @@ python3 test_zyon.py      # tests du cœur (attaques comprises)
 python3 test_mcp.py       # 14 tests de bout en bout, 4 processus séparés
 python3 test_ap2.py       # attestation AP2
 python3 test_transparence.py  # journal de transparence (expérimental)
+python3 test_horodatage.py    # heure prouvée par témoins (expérimental)
 zyon-wallet id                                                 # ton ID humain
 python3 demo_shop.py 8765 <TON_ID> &                           # boutique fictive (fichier du dépôt)
 # brancher zyon-mcp comme serveur MCP stdio dans ton client (même ZYON_WALLET que zyon-wallet), puis demander zyon_whoami

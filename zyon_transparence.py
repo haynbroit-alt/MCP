@@ -127,9 +127,9 @@ def check_inclusion(sth: dict, entry: bytes, index: int, path_hex) -> bool:
 class Witness:
     """Témoin indépendant : ne contresigne une nouvelle tête que si elle prolonge la précédente.
     Deux têtes incompatibles signées par le même journal = preuve portable de double jeu."""
-    def __init__(self, identity: Identity):
+    def __init__(self, identity: Identity, clock=time.time):
         if not identity.is_pq: raise ZyonError("witness_not_post_quantum")
-        self.ident, self.last = identity, {}            # log_id -> dernière tête acceptée
+        self.ident, self.last, self.clock = identity, {}, clock   # horloge du TÉMOIN, jamais celle du journal
 
     def cosign(self, sth: dict, proof_hex=None) -> dict:
         if not verify_head(sth): raise ZyonError("head_invalid")
@@ -147,7 +147,7 @@ class Witness:
                                           bytes.fromhex(h["root"]), proof):
                     raise ZyonError("history_rewritten")
         self.last[h["log"]] = sth
-        c = {"cosigned": h, "witness": self.ident.id, "witness_pub": self.ident.pub, "ts": time.time()}
+        c = {"cosigned": h, "witness": self.ident.id, "witness_pub": self.ident.pub, "ts": self.clock()}
         return {"cosignature": c, "sig": self.ident.sign(c)}
 
 def equivocation_proof(sth_a: dict, sth_b: dict) -> bool:
@@ -163,3 +163,27 @@ def verify_cosignature(cs: dict, sth: dict) -> bool:
                 and verify(c["witness_pub"], c, cs["sig"]))
     except (KeyError, TypeError, ZyonError):
         return False
+
+
+def proven_time(entry: bytes, index: int, sth: dict, path_hex, cosignatures, trusted_witnesses, k: int = 2):
+    """Horodatage prouvé : l'entrée existait AU PLUS TARD à l'instant renvoyé.
+    Il faut k témoins de confiance DISTINCTS ayant cosigné une tête qui contient l'entrée.
+    On renvoie la k-ième plus petite heure de témoin : jusqu'à k-1 témoins menteurs (qui antidatent)
+    ne peuvent pas la faire reculer. Contre « harvest now, forge later », c'est la borne qui compte :
+    un faussaire de 2035 ne peut pas obtenir de cosignature datée de 2026.
+    Lève ZyonError si la preuve est insuffisante ; ne renvoie jamais une heure non prouvée."""
+    if k < 1: raise ZyonError("k_invalid")
+    if not check_inclusion(sth, entry, index, path_hex): raise ZyonError("not_included")
+    trusted = set(trusted_witnesses)
+    par_temoin = {}
+    for cs in cosignatures or []:
+        if not verify_cosignature(cs, sth): continue
+        c = cs["cosignature"]
+        if c["witness"] not in trusted: continue
+        try: ts = float(c["ts"])
+        except (TypeError, ValueError): continue
+        if ts != ts or ts in (float("inf"), float("-inf")): continue
+        w = c["witness"]
+        par_temoin[w] = min(ts, par_temoin.get(w, ts))  # un témoin compte une seule fois
+    if len(par_temoin) < k: raise ZyonError("not_enough_witnesses")
+    return sorted(par_temoin.values())[k - 1]

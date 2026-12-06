@@ -96,3 +96,20 @@ def verify_ledger(items, ledger_pub: str) -> bool:
         if not verify_attestation(e.get("attestation", {})): return False
         prev = entry_hash(e)
     return True
+
+
+def attestation_entry(att: dict) -> bytes:
+    """Entrée à déposer dans un journal de transparence (zyon_transparence) pour horodater l'attestation."""
+    from zyon import canon
+    if not verify_attestation(att): raise ZyonError("attestation_invalid")
+    return canon(att)
+
+def proven_attestation_time(att, token, index, sth, path_hex, cosignatures, trusted_witnesses, k=2) -> dict:
+    """Heure PROUVÉE par des témoins, indépendante de l'heure déclarée par l'attesteur.
+    Renvoie {"not_later_than": t, "declared": ts_attesteur, "declared_consistent": bool}.
+    declared_consistent = False si l'attesteur prétend une heure POSTÉRIEURE à la preuve (impossible)."""
+    from zyon_transparence import proven_time
+    if not verify_attestation(att, token): raise ZyonError("attestation_invalid")
+    t = proven_time(attestation_entry(att), index, sth, path_hex, cosignatures, trusted_witnesses, k)
+    declared = att["body"]["ts"]
+    return {"not_later_than": t, "declared": declared, "declared_consistent": declared <= t + 300}
