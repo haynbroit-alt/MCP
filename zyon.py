@@ -91,7 +91,7 @@ def is_pq_key(pub: str) -> bool:
 def zyon_id(pub: str) -> str:
     # l'ID engage la clé ENTIÈRE : retirer la moitié post-quantique change l'ID (anti-dégradation)
     material = pub.encode() if is_pq_key(pub) else unb64(pub)
-    return "zyon:" + b64(hashlib.sha256(material).digest())[:26]
+    return "zyon:" + b64(hashlib.sha256(material).digest())   # 256 bits : 2^128 même face à Grover
 
 def verify(pub: str, obj, sig: str) -> bool:
     try:
@@ -130,7 +130,7 @@ def verify_kel(kel):
     icp = kel[0]; b = icp.get("body") or {}
     if b.get("t") != "icp" or b.get("s") != 0 or not verify(b.get("k", ""), b, icp.get("sig", "")):
         raise ZyonError("kel_invalid")
-    aid = ROT + b64(hashlib.sha256(canon(b)).digest())[:26]
+    aid = ROT + b64(hashlib.sha256(canon(b)).digest())   # 256 bits
     prev = icp
     for i, ev in enumerate(kel[1:], start=1):
         e = ev.get("body") or {}

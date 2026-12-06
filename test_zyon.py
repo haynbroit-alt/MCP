@@ -238,6 +238,14 @@ s6 = ZyonService("C", shop.caps, [rot.id], Identity.load_or_create(k5), st5); u6
 m6b = make_mandate(rot, agent.ident.id, mf6["id"], ["buy"], 50.0, 60)
 check("après redémarrage : KEL conservé, mandat accepté", agent.call(u6, mf6, "buy", {"item": "casque", "amount": 1.0}, m6b)["result"]["charged"] == 1.0)
 
+# --- identifiants à 256 bits (constat du labo : 156 bits = 2^78 face aux collisions et à Grover)
+check("Zyon ID = SHA-256 complet (256 bits)", len(unb64(human.id[len("zyon:"):])) == 32)
+check("identité rotative = SHA-256 complet (256 bits)", len(unb64(rot.id[len(ROT):])) == 32)
+trunc = "zyon:" + human.id[len("zyon:"):][:26]           # ancien format tronqué
+m16 = make_mandate(human, agent.ident.id, shop.ident.id, ["buy"], 50.0, 60)
+m16["body"]["iss"] = trunc; m16["sig"] = human.sign(m16["body"])
+check("ancien ID tronqué (156 bits) refusé", raises(lambda: agent.call(url, mf, "buy", {"item": "casque", "amount": 1.0}, m16), "mandate_issuer_id_mismatch"))
+
 # --- GATEWAY (site HTTP classique, aucun support Zyon)
 class Legacy(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
