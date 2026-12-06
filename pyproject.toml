@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zyon"
+version = "0.4.0"
+description = "Mandats signés post-quantiques (Ed25519 + ML-DSA-65) pour agents IA, avec reçus chaînés et pont MCP"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.10"
+dependencies = ["cryptography>=50"]
+keywords = ["ai-agents", "mcp", "post-quantum", "ml-dsa", "authorization", "mandates"]
+
+[project.optional-dependencies]
+mcp = ["mcp>=2"]
+
+[project.scripts]
+zyon-wallet = "zyon_wallet:cli"
+zyon-mcp = "zyon_mcp:main"
+
+[project.urls]
+Source = "https://github.com/haynbroit-alt/MCP"
+
+[tool.setuptools]
+py-modules = ["zyon", "zyon_wallet", "zyon_mcp"]

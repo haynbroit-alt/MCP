@@ -53,5 +53,8 @@ def zyon_call(url: str, capability: str, args: dict, mandate_id: str = "") -> di
         return {"ok": False, "error": str(e)}
     return {"ok": True, "verified": True, "receipt": rec}
 
-if __name__ == "__main__":
+def main():
     mcp.run()
+
+if __name__ == "__main__":
+    main()

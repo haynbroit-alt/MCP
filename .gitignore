@@ -3,3 +3,7 @@ __pycache__/
 wallet.json
 *_state.json
 *.tmp
+build/
+dist/
+*.egg-info/
+.venv*/
