@@ -15,6 +15,7 @@ OAuth répond « cette appli a accès à ton compte ». Zyon répond « cet agen
 | Zyon ID | identité = hash SHA-256 complet (256 bits) de la clé publique **hybride Ed25519 + ML-DSA-65** (post-quantique, FIPS 204), aucun domaine ni CA requis |
 | Post-quantique | toute signature est hybride : un faussaire doit casser les deux algorithmes ; le classique seul est refusé par défaut |
 | Niveau 5 (option) | `Identity(level=87)` : Ed25519 + ML-DSA-87, l'algorithme de signature de la NSA CNSA 2.0 ; `min_pq_level=87` refuse tout niveau inférieur. Mandat de 10 Ko au lieu de 7,5. Pas de certification revendiquée |
+| Profil CNSA strict (option) | `Identity(level="cnsa")` + `cnsa_strict=True` : ML-DSA-87 **seul** (pas d'Ed25519), SHA-384 pour identifiants, arguments et reçus. Aligné sur les algorithmes CNSA 2.0 ; ni évalué ni certifié. Le journal AP2 et la transparence restent en SHA-256 |
 | Identité rotative | `zyonr:` : l'ID ne change jamais ; pré-rotation par hash ; migration classique vers post-quantique sans changer d'identité (disponible pour les services et les humains, pas encore branchée sur les agents) |
 | Manifeste | `/.well-known/zyon.json` signé, liste les capacités (`read` / `write`) |
 | Mandat | signé par l'humain : agent précis, service précis, portée, plafond **par paiement**, expiration, usage unique, et en option des arguments verrouillés (`bind` : bénéficiaire, n° de facture) |
