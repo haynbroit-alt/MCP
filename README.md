@@ -145,6 +145,8 @@ zyon-wallet pulse f42             # battement du jour, posé dans battements.jso
 
 À quoi ça sert : téléphone volé, humain injoignable, agent qui dérape, clé d'agent copiée. Il suffit d'arrêter de battre : au plus une période plus tard, l'agent n'a plus aucun pouvoir. Technique : chaîne de hachage SHA-384 (post-quantique, sans signature supplémentaire), le battement de demain est impossible à calculer depuis celui d'aujourd'hui.
 
+Antériorité : le principe du battement existe (par ex. HBHC, arXiv:2605.20704, entre agents, en ECDSA). Zyon l'applique au mandat de dépense signé par l'humain, en post-quantique, sans contact avec un tiers et sans lien entre services. Détails : `docs/LABO_JOURNAL.md`, EXP-11.
+
 Anonymat de l'agent : `zyon_anonyme.PseudonymousAgent` donne aussi à l'agent un ID différent chez chaque service. Avec les pseudonymes humains et une laisse dérivée par service, deux services ne partagent plus aucun identifiant.
 
 ## Expérimental : un pseudonyme par service
