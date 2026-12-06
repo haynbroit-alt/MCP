@@ -24,6 +24,7 @@ description: Revue de sécurité ciblée du protocole Zyon et checklist des inva
 17. AP2 (`zyon_ap2`) : on signe l'empreinte SHA-256 du jeton **exact**, jamais un jeton reformaté ; attesteur et teneur de journal hybrides obligatoires ; le journal se vérifie depuis l'origine (`seq`, `prev`, signature de chaque entrée) et se recharge en échec fermé (`ledger_corrupted`).
 18. Transparence (expérimental) : hachage RFC 6962 avec préfixes 0x00 (feuille) / 0x01 (nœud), sinon attaque par seconde préimage ; un témoin ne contresigne jamais une tête plus petite (`head_rollback`), de même taille mais autre racine (`equivocation`) ou sans preuve de cohérence valide (`history_rewritten`).
 19. Heure : ne jamais présenter le champ `ts` d'une attestation comme une preuve. Seule `proven_time` (k témoins de confiance distincts, k-ième plus petite heure, cosignatures vérifiées) donne une heure prouvée, et seulement « au plus tard ».
+20. Niveaux : le préfixe de la signature doit être exactement celui de la clé (`hyb1:` = 65, `hyb2:` = 87) ; l'ID hache la clé avec son préfixe ; `min_pq_level` est vérifié pour l'émetteur, l'agent et le service. Ne jamais écrire « conforme CNSA » : Ed25519 et SHA-256 n'en font pas partie.
 
 ## Méthode de revue
 - Pour chaque changement, écris l'attaque qu'il pourrait ouvrir, puis un test adversarial dans `test_zyon.py` ou `test_mcp.py` qui la prouve bloquée.

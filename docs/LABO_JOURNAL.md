@@ -49,3 +49,14 @@ Mesures sur la machine de test (Linux, Python 3.12). PROUVÉ = mesuré ou testé
 - **Expérience.** `test_horodatage.py` : attesteur qui antidate de 10 ans, faussaire de 2035 qui veut se dater de 2026, témoin menteur, témoin compté deux fois, témoin inconnu, cosignature d'une autre tête ou modifiée.
 - **Résultat (PROUVÉ en laboratoire).** 13 tests, 0 échec. L'heure prouvée est la k-ième plus petite heure de témoin : jusqu'à k-1 témoins menteurs ne peuvent pas la faire reculer.
 - **Limite.** On prouve « au plus tard », pas « au plus tôt » (il faudrait une source d'aléa publique datée, type balise drand). Pour « harvest now, forge later », c'est la bonne borne : le faussaire veut antidater, pas postdater. La valeur juridique dépend de qui sont les témoins : une banque ou un prestataire qualifié eIDAS vaut plus qu'un serveur anonyme.
+
+## EXP-05 — Niveau ML-DSA-87 pour la défense (6 décembre 2026)
+- **Hypothèse.** Zyon peut offrir le niveau de signature exigé par la NSA (CNSA 2.0 : ML-DSA-87) sans casser l'existant ni ouvrir de dégradation entre niveaux.
+- **Expérience.** `test_cnsa.py` : clés `hyb2:` (Ed25519 + ML-DSA-87), service avec `min_pq_level=87`, et attaques (signature relabellisée, moitié 65 glissée sous une clé 87, clé relabellisée, humain, agent ou service de niveau 65 face à une politique 87).
+- **Résultat (PROUVÉ, mesuré).** 16 tests, 0 échec ; toutes les anciennes suites inchangées.
+| | ML-DSA-65 (défaut) | ML-DSA-87 |
+|---|---|---|
+| mandat | 7 462 o | 10 073 o (+35 %) |
+| signer | 0,95 ms | 1,44 ms |
+| vérifier | 0,45 ms | 0,71 ms |
+- **Limites honnêtes (HYPOTHÈSE, de mémoire, à vérifier dans le texte CNSA 2.0).** Zyon n'est pas « conforme CNSA » : CNSA 2.0 vise ML-DSA-87 seul (ou LMS/XMSS) et SHA-384/512, alors que Zyon ajoute Ed25519 (hors CNSA) et utilise SHA-256 pour les identifiants et les journaux. Pour un client défense, il faudrait un mode « ML-DSA-87 seul + SHA-384 », puis une évaluation officielle. Aucune certification n'est revendiquée.

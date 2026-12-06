@@ -12,6 +12,8 @@ v0.3 : signatures HYBRIDES Ed25519 + ML-DSA-65 (FIPS 204, post-quantique) : un f
        Journal de reçus chaîné par hash (SHA-256) : suppression, réécriture et double version détectables.
 v0.4 : identité ROTATIVE à pré-rotation (journal d'événements de clé). L'ID ne change jamais ; chaque rotation
        révèle la clé dont le hash avait été engagé. Migration classique -> post-quantique sans changer d'identité.
+v0.6 : niveau ML-DSA-87 en option (préfixe hyb2:, NIST niveau 5) et politique min_pq_level=87 pour les
+       clients défense (algorithme de signature de la NSA CNSA 2.0). Le niveau 65 reste le défaut.
 """
 import base64, hashlib, inspect, json, math, os, secrets, threading, time, urllib.request
 from html.parser import HTMLParser
@@ -20,10 +22,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
-from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey, MLDSA65PublicKey
+from cryptography.hazmat.primitives.asymmetric.mldsa import (MLDSA65PrivateKey, MLDSA65PublicKey,
+                                                            MLDSA87PrivateKey, MLDSA87PublicKey)
 
 CLOCK_SKEW_S = 60   # tolérance d'horloge entre machines
-HYB = "hyb1:"       # préfixe des clés/signatures hybrides Ed25519 + ML-DSA-65
+HYB = "hyb1:"       # préfixe des clés/signatures hybrides Ed25519 + ML-DSA-65 (NIST niveau 3)
+HYB87 = "hyb2:"     # Ed25519 + ML-DSA-87 (NIST niveau 5, exigé par la NSA CNSA 2.0 pour la défense)
+_PQ = {HYB: (65, MLDSA65PrivateKey, MLDSA65PublicKey), HYB87: (87, MLDSA87PrivateKey, MLDSA87PublicKey)}
+_LEVEL_PREFIX = {65: HYB, 87: HYB87}
+
+def _prefix(s):
+    return next((p for p in _PQ if isinstance(s, str) and s.startswith(p)), None)
 
 
 # ---------- primitives ----------
@@ -40,14 +49,19 @@ def args_hash(args) -> str:
     return hashlib.sha256(canon(args)).hexdigest()
 
 class Identity:
-    """pq=True (défaut) : paire Ed25519 + ML-DSA-65. pq=False : Ed25519 seul (ancien format v0.2)."""
-    def __init__(self, sk: Ed25519PrivateKey = None, pq_sk: MLDSA65PrivateKey = None, pq: bool = True):
+    """pq=True (défaut) : paire Ed25519 + ML-DSA. level=65 (défaut, NIST niveau 3) ou 87 (niveau 5, CNSA 2.0).
+    pq=False : Ed25519 seul (ancien format v0.2)."""
+    def __init__(self, sk: Ed25519PrivateKey = None, pq_sk=None, pq: bool = True, level: int = 65):
+        if level not in _LEVEL_PREFIX: raise ZyonError("pq_level_unknown")
+        if isinstance(pq_sk, MLDSA87PrivateKey): level = 87
+        elif isinstance(pq_sk, MLDSA65PrivateKey): level = 65
         self._sk = sk or Ed25519PrivateKey.generate()
-        self._pq = pq_sk or (MLDSA65PrivateKey.generate() if pq else None)
+        self._prefix = _LEVEL_PREFIX[level]
+        self._pq = pq_sk or (_PQ[self._prefix][1].generate() if pq else None)
         ed = b64(self._sk.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw))
         if self._pq:
             ml = b64(self._pq.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw))
-            self.pub = HYB + ed + "." + ml
+            self.pub = self._prefix + ed + "." + ml
         else:
             self.pub = ed
         self.id = zyon_id(self.pub)
@@ -55,31 +69,35 @@ class Identity:
     @property
     def is_pq(self): return self._pq is not None
 
+    @property
+    def pq_level(self): return _PQ[self._prefix][0] if self._pq else 0
+
     def sign(self, obj) -> str:
         msg = canon(obj)
         ed = b64(self._sk.sign(msg))
-        return HYB + ed + "." + b64(self._pq.sign(msg)) if self._pq else ed
+        return self._prefix + ed + "." + b64(self._pq.sign(msg)) if self._pq else ed
 
     def secret(self) -> str:
         raw = lambda k: b64(k.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw,
                                             serialization.NoEncryption()))
-        return HYB + raw(self._sk) + "." + raw(self._pq) if self._pq else raw(self._sk)
+        return self._prefix + raw(self._sk) + "." + raw(self._pq) if self._pq else raw(self._sk)
 
     @classmethod
     def from_secret(cls, data: str):
-        if data.startswith(HYB):
-            ed, ml = data[len(HYB):].split(".")
-            return cls(Ed25519PrivateKey.from_private_bytes(unb64(ed)), MLDSA65PrivateKey.from_seed_bytes(unb64(ml)))
+        p = _prefix(data)
+        if p:
+            ed, ml = data[len(p):].split(".")
+            return cls(Ed25519PrivateKey.from_private_bytes(unb64(ed)), _PQ[p][1].from_seed_bytes(unb64(ml)))
         return cls(Ed25519PrivateKey.from_private_bytes(unb64(data)), pq=False)   # ancienne clé v0.2
 
     def save(self, path):
         _write_private(path, self.secret())
 
     @classmethod
-    def load_or_create(cls, path, pq=True):
+    def load_or_create(cls, path, pq=True, level=65):
         if os.path.exists(path):
             with open(path) as f: return cls.from_secret(f.read().strip())
-        i = cls(pq=pq); i.save(path); return i
+        i = cls(pq=pq, level=level); i.save(path); return i
 
 def _restrict_owner(path):
     """Windows ignore le mode 600 : on retire l'héritage des droits et on ne garde que l'utilisateur courant.
@@ -104,7 +122,12 @@ def _write_private(path, data: str):
     os.replace(tmp, path)
 
 def is_pq_key(pub: str) -> bool:
-    return isinstance(pub, str) and pub.startswith(HYB)
+    return _prefix(pub) is not None
+
+def pq_level(pub: str) -> int:
+    """65 ou 87 pour une clé hybride, 0 pour une clé classique seule."""
+    p = _prefix(pub)
+    return _PQ[p][0] if p else 0
 
 def zyon_id(pub: str) -> str:
     # l'ID engage la clé ENTIÈRE : retirer la moitié post-quantique change l'ID (anti-dégradation)
@@ -114,14 +137,15 @@ def zyon_id(pub: str) -> str:
 def verify(pub: str, obj, sig: str) -> bool:
     try:
         msg = canon(obj)
-        if is_pq_key(pub):
-            if not sig.startswith(HYB): return False                    # clé hybride => signature hybride exigée
-            ed_pub, ml_pub = pub[len(HYB):].split(".")
-            ed_sig, ml_sig = sig[len(HYB):].split(".")
+        p = _prefix(pub)
+        if p:
+            if _prefix(sig) != p: return False                          # même famille et même niveau que la clé
+            ed_pub, ml_pub = pub[len(p):].split(".")
+            ed_sig, ml_sig = sig[len(p):].split(".")
             Ed25519PublicKey.from_public_bytes(unb64(ed_pub)).verify(unb64(ed_sig), msg)
-            MLDSA65PublicKey.from_public_bytes(unb64(ml_pub)).verify(unb64(ml_sig), msg)   # LES DEUX doivent passer
+            _PQ[p][2].from_public_bytes(unb64(ml_pub)).verify(unb64(ml_sig), msg)   # LES DEUX doivent passer
             return True
-        if sig.startswith(HYB): return False
+        if _prefix(sig): return False
         Ed25519PublicKey.from_public_bytes(unb64(pub)).verify(unb64(sig), msg)
         return True
     except (InvalidSignature, ValueError, TypeError, AttributeError):
@@ -274,11 +298,13 @@ class ZyonService:
     """Service Zyon. capabilities = {nom: {"fn": fonction, "risk": "read" | "write", "description": texte,
     "amount_field": nom du champ montant pour le plafond (défaut "amount" ; None = capacité sans montant)}}.
     trusted_users = IDs des humains autorisés à émettre des mandats. serve() démarre le serveur et renvoie son URL."""
-    def __init__(self, name, capabilities, trusted_users, identity=None, state_path=None, require_pq=True):
+    def __init__(self, name, capabilities, trusted_users, identity=None, state_path=None, require_pq=True,
+                 min_pq_level=65):
         self.ident = identity or Identity()
         self.name, self.caps, self.trusted = name, capabilities, set(trusted_users)
         self.state = State(state_path)
         self.require_pq = require_pq                 # refuse toute signature classique seule (anti-dégradation)
+        self.min_pq_level = min_pq_level             # 87 = politique CNSA 2.0 (défense, sous-traitants fédéraux US)
         self.log_path = state_path + ".log.jsonl" if state_path else None
         self.log, self.log_lock = [], threading.Lock()
         self.kel_path = state_path + ".kels.json" if state_path else None
@@ -327,7 +353,8 @@ class ZyonService:
 
     def manifest(self):
         body = {"zyon": "0.3", "id": self.ident.id, "pub": self.ident.pub, "name": self.name,
-                "alg": "ed25519+ml-dsa-65" if self.ident.is_pq else "ed25519", "require_pq": self.require_pq,
+                "alg": f"ed25519+ml-dsa-{self.ident.pq_level}" if self.ident.is_pq else "ed25519", "require_pq": self.require_pq,
+                "min_pq_level": self.min_pq_level if self.require_pq else 0,
                 "capabilities": [{"name": n, "risk": c["risk"], "description": c["description"]}
                                  for n, c in self.caps.items()]}
         return {"body": body, "sig": self.ident.sign(body)}
@@ -340,6 +367,7 @@ class ZyonService:
             if verify_kel(kel)[1] != b["iss_pub"]:                              raise ZyonError("issuer_key_rotated_out")
         elif zyon_id(b["iss_pub"]) != b.get("iss"):                            raise ZyonError("issuer_id_mismatch")
         if self.require_pq and not is_pq_key(b["iss_pub"]):                     raise ZyonError("issuer_not_post_quantum")
+        if self.require_pq and pq_level(b["iss_pub"]) < self.min_pq_level:       raise ZyonError("issuer_pq_level_too_low")
         if b["iss"] not in self.trusted:                                       raise ZyonError("issuer_untrusted")
         if b.get("aud") != self.ident.id:                                      raise ZyonError("wrong_audience")
 
@@ -386,6 +414,7 @@ class ZyonService:
             pop, agent_pub = req.get("pop", ""), req.get("agent_pub", "")
             if not agent_pub or zyon_id(agent_pub) != b["sub"]:    raise ZyonError("agent_not_mandate_holder")
             if self.require_pq and not is_pq_key(agent_pub):       raise ZyonError("agent_not_post_quantum")
+            if self.require_pq and pq_level(agent_pub) < self.min_pq_level: raise ZyonError("agent_pq_level_too_low")
             pop_body = {"nonce": b["nonce"], "capability": cap, "args_hash": args_hash(args)}
             if not verify(agent_pub, pop_body, pop):               raise ZyonError("agent_bad_pop")
             self.state.consume(b["nonce"], b["exp"])
@@ -432,9 +461,10 @@ def _post(url, obj):
         raise ZyonError(json.load(e).get("error", "http_error"))
 
 class ZyonClient:
-    def __init__(self, identity=None, require_pq=True):
+    def __init__(self, identity=None, require_pq=True, min_pq_level=65):
         self.ident = identity or Identity()
         self.require_pq, self.last_signed_receipt = require_pq, None
+        self.min_pq_level = min_pq_level
 
     def discover(self, base_url, expect_id=None):
         with urllib.request.urlopen(base_url + "/.well-known/zyon.json", timeout=5) as r:
@@ -442,6 +472,7 @@ class ZyonClient:
         b = m["body"]
         if not verify(b["pub"], b, m["sig"]):  raise ZyonError("manifest_bad_signature")
         if self.require_pq and not is_pq_key(b["pub"]): raise ZyonError("service_not_post_quantum")
+        if self.require_pq and pq_level(b["pub"]) < self.min_pq_level: raise ZyonError("service_pq_level_too_low")
         if zyon_id(b["pub"]) != b["id"]:       raise ZyonError("manifest_id_mismatch")
         if expect_id and b["id"] != expect_id: raise ZyonError("service_id_unexpected")  # anti-usurpation
         return b
