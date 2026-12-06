@@ -366,7 +366,10 @@ class ZyonService:
                     self._send(200, route(json.loads(self.rfile.read(n))))
                 except ZyonError as e: self._send(403, {"error": str(e)})
                 except Exception as e: self._send(400, {"error": "bad_request", "detail": type(e).__name__})
-        self.httpd = ThreadingHTTPServer((host, port), H)
+        class Server(ThreadingHTTPServer):
+            request_queue_size = 1024      # file d'attente par défaut = 5 : connexions coupées sous charge
+            daemon_threads = True
+        self.httpd = Server((host, port), H)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         return f"http://{host}:{self.httpd.server_address[1]}"
 
