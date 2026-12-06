@@ -124,6 +124,19 @@ zyon-wallet show f42               # relit le mandat SIGNÉ, signature vérifié
 
 Le langage est volontairement strict : mot inconnu, ligne en double, plafond négatif ou infini, durée hors limites, lettre déguisée (cyrillique) ou caractère invisible = refus. `show` réécrit le texte depuis le mandat signé, jamais depuis un texte fourni par l'agent.
 
+## Expérimental : un pseudonyme par service
+
+Un seul secret maître (32 octets, jamais montré) donne à l'humain une identité **différente chez chaque service**. Les services ne peuvent plus recouper ses achats en comparant les ID. Rien à stocker par service, et le protocole ne change pas.
+
+```python
+from zyon_anonyme import MasterSecret, link_proof
+moi = MasterSecret.load_or_create("maitre.key")
+chez_a = moi.pseudonym(service_a_id)      # à donner au service A
+preuve = link_proof(moi, service_a_id, service_b_id, purpose="litige")   # seulement si TU le décides
+```
+
+Limite : l'anonymat porte sur la clé, pas sur le comportement. Un IBAN verrouillé, un montant, une heure ou le même agent partout peuvent suffire à recouper.
+
 ## Zyon pour AP2 : preuve post-quantique des mandats Google AP2
 AP2 signe ses mandats et reçus en ES256 (courbe P-256), un algorithme que le NIST déprécie après 2030 et interdit après 2035 (NIST IR 8547). Or ces preuves de consentement se conservent des années. `zyon_ap2` ne remplace pas AP2 : il **contre-signe** chaque jeton en hybride Ed25519 + ML-DSA-65 et range l'attestation dans un journal numéroté et chaîné.
 ```python
@@ -146,6 +159,7 @@ python3 test_transparence.py  # journal de transparence (expérimental)
 python3 test_horodatage.py    # heure prouvée par témoins (expérimental)
 python3 test_cnsa.py          # niveau ML-DSA-87
 python3 test_langage.py       # langage ZML
+python3 test_anonyme.py       # pseudonymes par service (expérimental)
 zyon-wallet id                                                 # ton ID humain
 python3 demo_shop.py 8765 <TON_ID> &                           # boutique fictive (fichier du dépôt)
 # brancher zyon-mcp comme serveur MCP stdio dans ton client (même ZYON_WALLET que zyon-wallet), puis demander zyon_whoami

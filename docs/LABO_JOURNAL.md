@@ -86,3 +86,10 @@ Mesures sur la machine de test (Linux, Python 3.12). PROUVÉ = mesuré ou testé
 - **Faille trouvée et corrigée pendant l'expérience (PROUVÉ).** Une deuxième ligne `plafond` écrasait la première au lieu d'être refusée. Un agent qui prépare le texte aurait pu cacher un plafond énorme en bas du fichier. Corrigé, test ajouté.
 - **Limites (HYPOTHÈSE).** La lisibilité par un non-développeur n'a pas été testée sur de vraies personnes. Pas de budget cumulé ni de conditions (« seulement le lundi ») : un mandat reste un appel unique.
 
+## EXP-09 — Pseudonymes par service (6 décembre 2026)
+- **Hypothèse.** Un humain peut avoir une identité différente et sans lien chez chaque service, sans rien stocker de plus et sans changer le protocole, tout en gardant la possibilité de prouver lui-même le lien en cas de litige.
+- **Ce qui a été fait.** `zyon_anonyme.py` : secret maître, dérivation HKDF-SHA-384 d'une clé hybride (ou CNSA) par service, preuve de lien volontaire signée par les deux pseudonymes.
+- **Résultat (PROUVÉ, testé).** `test_anonyme.py` : 20 tests, 0 échec, dont 9 adversariaux (pseudonyme de A refusé chez B, usurpation du pseudonyme d'autrui, preuve à une seule signature, déclaration modifiée, mauvais ID attendus).
+- **Antériorité (de mémoire, HYPOTHÈSE).** Les identifiants « par relation » existent ailleurs (DID par paire, adresses e-mail masquées, dérivation de clés de portefeuilles). La nouveauté tentée ici est leur application aux mandats d'agents, en post-quantique, avec une preuve de lien à la demande.
+- **Limites (PROUVÉ par construction).** L'anonymat porte sur la clé seulement : un même agent, un IBAN verrouillé, des montants ou des heures permettent de recouper. Le secret maître est un point unique de perte. L'impossibilité de relier deux pseudonymes repose sur HKDF et n'a pas fait l'objet d'une analyse externe.
+
