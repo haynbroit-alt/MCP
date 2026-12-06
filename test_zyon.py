@@ -86,6 +86,31 @@ m8 = make_mandate(human, agent.ident.id, shop.ident.id, ["buy"], 50.0, 60)
 check("reçu modifié en transit détecté", raises(lambda: agent.call(url, mf, "buy", {"item": "casque", "amount": 5.0}, m8), "receipt_bad_signature"))
 zyon.urllib.request.urlopen = real
 
+# --- pièges signalés par le test « nouveau développeur » (v0.4.1)
+appels = []
+def note(text, amount): appels.append(text); return {"ok": text}
+def payer(dest, price): return {"paid": price}
+def effacer(id): return {"deleted": id}
+svc2 = ZyonService("Pièges", {
+    "note":    {"fn": note, "risk": "write", "description": "note"},
+    "payer":   {"fn": payer, "risk": "write", "description": "paiement", "amount_field": "price"},
+    "payer_x": {"fn": payer, "risk": "write", "description": "plafond oublié"},
+    "effacer": {"fn": effacer, "risk": "write", "description": "sans montant", "amount_field": None}},
+    trusted_users=[human.id])
+u2_ = svc2.serve(); mf2_ = agent.discover(u2_)
+mp = make_mandate(human, agent.ident.id, svc2.ident.id, ["note", "payer", "payer_x", "effacer"], 10.0, 60)
+call2 = lambda cap, a: agent.call(u2_, mf2_, cap, a, mp)
+check("adversarial : mauvais arguments -> bad_args", raises(lambda: call2("note", {"txt": "x", "amount": 1}), "bad_args"))
+check("... et le mandat n'est PAS brûlé par cette erreur", call2("note", {"text": "x", "amount": 1})["result"] == {"ok": "x"})
+mp = make_mandate(human, agent.ident.id, svc2.ident.id, ["note", "payer", "payer_x", "effacer"], 10.0, 60)
+check("adversarial : plafond contourné via un autre champ (price: 9999) refusé", raises(lambda: call2("payer", {"dest": "x", "price": 9999}), "mandate_amount_exceeded"))
+check("adversarial : capacité write sans champ montant -> amount_missing", raises(lambda: call2("payer_x", {"dest": "x", "price": 9999}), "amount_missing"))
+for nom, v in (("NaN", float("nan")), ("infini", float("inf")), ("négatif", -5), ("texte", "1"), ("booléen", True)):
+    check(f"adversarial : montant {nom} refusé", raises(lambda v=v: call2("note", {"text": "x", "amount": v}), "amount_invalid"))
+check("montant valide via le champ déclaré (price) accepté", call2("payer", {"dest": "x", "price": 9.5})["result"] == {"paid": 9.5})
+mp = make_mandate(human, agent.ident.id, svc2.ident.id, ["effacer"], 0.0, 60)
+check("capacité déclarée sans montant (amount_field None) acceptée", call2("effacer", {"id": "7"})["result"] == {"deleted": "7"})
+
 # --- v0.2 : mandat lié à la clé de l'agent
 voleur = ZyonClient()
 m9 = make_mandate(human, agent.ident.id, shop.ident.id, ["buy"], 50.0, 60)

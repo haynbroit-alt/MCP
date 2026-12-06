@@ -1,8 +1,8 @@
 """Portefeuille de l'HUMAIN (jamais exposé au LLM).
-  python3 zyon_wallet.py id                                   -> ton Zyon ID (à donner au service)
-  python3 zyon_wallet.py issue URL AGENT_ID buy 50 3600 m1    -> délivre le mandat m1 (50 €, 1 h)
-  python3 zyon_wallet.py list
-  python3 zyon_wallet.py revoke URL m1                        -> annule m1 chez le service
+  zyon-wallet id                                   -> ton Zyon ID (à donner au service)
+  zyon-wallet issue URL AGENT_ID buy 50 3600 m1    -> délivre le mandat m1 (50 €, 1 h)
+  zyon-wallet list
+  zyon-wallet revoke URL m1                        -> annule m1 chez le service
 """
 import json, os, sys
 from zyon import Identity, ZyonClient, make_mandate, revoke, _write_private
