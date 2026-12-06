@@ -84,12 +84,13 @@ Questions ajoutées pour les auteurs de projets concurrents :
 ---
 
 ## Pour Claude Code
-Le dépôt contient des consignes (`CLAUDE.md`) et quatre skills dans `.claude/skills/` :
+Le dépôt contient des consignes (`CLAUDE.md`) et cinq skills dans `.claude/skills/` :
 | Skill | Usage |
 |---|---|
 | `zyon-tests` | lancer et interpréter les deux suites de tests |
 | `zyon-demo` | dérouler la démo de 2 minutes |
 | `zyon-securite` | invariants de sécurité et revue avant fusion |
 | `zyon-entretiens` | préparer et analyser les 10 entretiens développeurs |
+| `modern-web-guidance` | bonnes pratiques web à jour (GoogleChrome, Apache-2.0), pour toute future page web |
 
 L'intégration continue (`.github/workflows/tests.yml`) lance les deux suites à chaque push et pull request.
