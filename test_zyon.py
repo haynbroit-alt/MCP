@@ -3,6 +3,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from zyon import *
 
 PASS = FAIL = 0
+
+def private_ok(path):
+    """Le fichier n'est lisible que par son propriétaire : mode 600 (POSIX) ou ACL sans héritage ni groupe large (Windows)."""
+    import os, subprocess, getpass
+    if os.name != "nt":
+        return oct(os.stat(path).st_mode & 0o777) == "0o600"
+    out = subprocess.run(["icacls", path], capture_output=True, text=True).stdout
+    larges = ("Everyone", "BUILTIN\\Users", "Authenticated Users", "(I)")
+    return getpass.getuser().lower() in out.lower() and not any(x in out for x in larges)
 def check(name, cond):
     global PASS, FAIL
     PASS += cond; FAIL += (not cond)
@@ -108,7 +117,11 @@ mf2 = agent.discover(u2, expect_id=mf1["id"])
 check("après redémarrage : même identité de service", mf2["id"] == mf1["id"])
 check("après redémarrage : rejeu toujours refusé", raises(lambda: agent.call(u2, mf2, "buy", {"item": "casque", "amount": 1.0}, m11), "mandate_replayed"))
 check("après redémarrage : révocation conservée", raises(lambda: agent.call(u2, mf2, "buy", {"item": "casque", "amount": 1.0}, m12), "mandate_revoked"))
-check("fichier de clé privée en mode 600", oct(os.stat(skey).st_mode & 0o777) == "0o600")
+check("fichier de clé privée lisible par le seul propriétaire", private_ok(skey))
+_ouvert = skey + ".ouvert"; open(_ouvert, "w").write("x")
+if os.name != "nt": os.chmod(_ouvert, 0o644)
+check("adversarial : un fichier ordinaire (droits par défaut) est détecté comme NON protégé", not private_ok(_ouvert))
+os.remove(_ouvert)
 
 # --- robustesse
 check("requête JSON invalide -> 400 propre", raises(lambda: zyon._post(url + "/zyon/call", ["pas", "un", "dict"]), "bad_request"))
@@ -237,7 +250,7 @@ check("après migration, la clé classique cassée est inutilisable", raises(lam
 m_r = make_mandate(rot, agent.ident.id, shop.ident.id, ["buy"], 50.0, 60)
 check("révocation par une identité rotative", revoke(url, rot, shop.ident.id, m_r["body"]["nonce"])["revoked"] and raises(lambda: agent.call(url, mf, "buy", {"item": "casque", "amount": 1.0}, m_r), "mandate_revoked"))
 rp = _os.path.join(_tf.mkdtemp(), "rot.json"); rot.save(rp); back = RotatingIdentity.load(rp)
-check("identité rotative sauvegardée/relue (mode 600)", back.id == rot.id and back.pub == rot.pub and oct(_os.stat(rp).st_mode & 0o777) == "0o600")
+check("identité rotative sauvegardée/relue (propriétaire seul)", back.id == rot.id and back.pub == rot.pub and private_ok(rp))
 d5 = _tf.mkdtemp(); k5, st5 = _os.path.join(d5, "s.key"), _os.path.join(d5, "st.json")
 s5 = ZyonService("C", shop.caps, [rot.id], Identity.load_or_create(k5), st5); u5 = s5.serve(); publish_kel(u5, rot)
 s5.httpd.shutdown(); s5.httpd.server_close()

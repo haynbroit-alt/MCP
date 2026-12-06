@@ -81,7 +81,16 @@ class Identity:
             with open(path) as f: return cls.from_secret(f.read().strip())
         i = cls(pq=pq); i.save(path); return i
 
+def _restrict_owner(path):
+    """Windows ignore le mode 600 : on retire l'héritage des droits et on ne garde que l'utilisateur courant.
+    Fermé par défaut : si la restriction échoue, une exception empêche d'écrire le secret."""
+    import getpass, subprocess
+    subprocess.run(["icacls", path, "/inheritance:r", "/grant:r", f"{getpass.getuser()}:F"],
+                   check=True, capture_output=True)
+
 def _write_private(path, data: str):
+    if os.name == "nt":                       # restreindre AVANT d'écrire le secret (pas de fenêtre lisible)
+        open(path, "a").close(); _restrict_owner(path)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)   # lisible par le seul propriétaire
     with os.fdopen(fd, "w") as f: f.write(data)
 

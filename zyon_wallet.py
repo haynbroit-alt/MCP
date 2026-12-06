@@ -5,7 +5,7 @@
   python3 zyon_wallet.py revoke URL m1                        -> annule m1 chez le service
 """
 import json, os, sys
-from zyon import Identity, ZyonClient, make_mandate, revoke
+from zyon import Identity, ZyonClient, make_mandate, revoke, _write_private
 
 KEY = os.environ.get("ZYON_HUMAN_KEY", "human.key")
 WALLET = os.environ.get("ZYON_WALLET", "wallet.json")
@@ -14,8 +14,7 @@ def load():
     return json.load(open(WALLET)) if os.path.exists(WALLET) else {}
 
 def save(w):
-    fd = os.open(WALLET, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f: json.dump(w, f, indent=1)
+    _write_private(WALLET, json.dumps(w, indent=1))   # mode 600 (POSIX) ou ACL propriétaire seul (Windows)
 
 def main(a):
     me = Identity.load_or_create(KEY)
