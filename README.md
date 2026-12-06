@@ -24,7 +24,14 @@ OAuth répond « cette appli a accès à ton compte ». Zyon répond « cet agen
 | Pont MCP | 4 outils (`zyon_whoami`, `zyon_discover`, `zyon_list_mandates`, `zyon_call`) |
 | Gateway | page HTTP classique vers document structuré, marqué `verified: false` |
 
-## Démarrage (Python 3.10+, `pip install -r requirements.txt`, `cryptography` ≥ 50 pour ML-DSA)
+## Installation
+```bash
+pip install "git+https://github.com/haynbroit-alt/MCP"          # cœur seul (dépend uniquement de cryptography)
+pip install "zyon[mcp] @ git+https://github.com/haynbroit-alt/MCP"  # avec le pont MCP
+```
+Commandes installées : `zyon-wallet` (portefeuille de l'humain) et `zyon-mcp` (serveur MCP stdio). En Python : `import zyon`.
+
+## Démarrage depuis les sources (Python 3.10+, `pip install -r requirements.txt`, `cryptography` ≥ 50 pour ML-DSA)
 ```bash
 python3 test_zyon.py      # 69 tests du cœur (attaques comprises)
 python3 test_mcp.py       # 14 tests de bout en bout, 4 processus séparés

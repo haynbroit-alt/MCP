@@ -37,5 +37,8 @@ def main(a):
         print(__doc__); return 1
     return 0
 
-if __name__ == "__main__":
+def cli():
     sys.exit(main(sys.argv[1:]))
+
+if __name__ == "__main__":
+    cli()

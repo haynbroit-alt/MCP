@@ -17,3 +17,10 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python test_zyon.py
       - run: timeout 120 python test_mcp.py
+      - name: paquet installable
+        run: |
+          python -m venv /tmp/v && /tmp/v/bin/pip install -q ".[mcp]"
+          mkdir /tmp/iso && cp test_zyon.py /tmp/iso/ && cd /tmp/iso
+          /tmp/v/bin/python -c "import zyon, zyon_mcp; assert 'site-packages' in zyon.__file__"
+          ZYON_HUMAN_KEY=/tmp/iso/h.key /tmp/v/bin/zyon-wallet id | grep -q '^zyon:'
+          /tmp/v/bin/python test_zyon.py
