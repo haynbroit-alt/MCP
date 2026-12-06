@@ -78,3 +78,11 @@ Mesures sur la machine de test (Linux, Python 3.12). PROUVÉ = mesuré ou testé
 - **Non confirmé (INCONNU).** Les pages CMVP ne nomment pas les jeux de paramètres : ML-DSA-87 n'y est pas écrit noir sur blanc (à lire dans le certificat d'algorithme CAVP associé).
 - **Zyon aujourd'hui (PROUVÉ, mesuré).** `cryptography` 50.0.1 avec son OpenSSL 4.0.2 embarqué : ce n'est PAS un module validé. Le profil CNSA strict tourne donc hors périmètre FIPS.
 - **Chemin (HYPOTHÈSE, à tester).** Construire `cryptography` contre un OpenSSL système qui charge le fournisseur FIPS 3.5.9 (#5586) en mode approuvé, puis vérifier que ML-DSA-87 et SHA-384 passent par ce fournisseur. Alternative : une image Chainguard avec le fournisseur #5523.
+
+## EXP-08 — ZML, le langage des mandats (6 décembre 2026)
+- **Hypothèse.** Un humain non développeur peut écrire et relire un mandat sans JSON, et ce qu'il lit est exactement ce qu'il signe.
+- **Ce qui a été fait.** `zyon_langage.py` : `parse`, `compile_mandate`, `render`, `explain` ; commandes `zyon-wallet zml` et `zyon-wallet show`.
+- **Résultat (PROUVÉ, testé).** `test_langage.py` : 50 tests, 0 échec, dont un aller-retour texte → mandat signé → texte et 40 cas refusés (doublons, plafond négatif, infini ou booléen, durée hors limites, lettre cyrillique, caractère d'inversion de sens, valeur de verrou objet ou nulle, mandat modifié après signature).
+- **Faille trouvée et corrigée pendant l'expérience (PROUVÉ).** Une deuxième ligne `plafond` écrasait la première au lieu d'être refusée. Un agent qui prépare le texte aurait pu cacher un plafond énorme en bas du fichier. Corrigé, test ajouté.
+- **Limites (HYPOTHÈSE).** La lisibilité par un non-développeur n'a pas été testée sur de vraies personnes. Pas de budget cumulé ni de conditions (« seulement le lundi ») : un mandat reste un appel unique.
+

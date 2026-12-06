@@ -6,6 +6,8 @@
          (plusieurs : buy,refund), pour 50 maximum, pendant 3600 s.
       ex. ... pay_invoice 100 3600 f42 dest=FR7612345 invoice=F-42
       -> en plus, l'agent ne peut payer QUE ce bénéficiaire et cette facture.
+  zyon-wallet zml FICHIER NOM                      -> signe le mandat écrit en langage ZML dans FICHIER
+  zyon-wallet show NOM                             -> relit le mandat SIGNÉ en ZML (signature vérifiée)
   zyon-wallet list
   zyon-wallet revoke URL m1                        -> annule m1 chez le service
 """
@@ -34,6 +36,16 @@ def main(a):
         w = load(); w[mid] = make_mandate(me, agent_id, svc["id"], scope.split(","), float(max_amount), int(ttl), bind); save(w)
         lock = f", verrouillé sur {bind}" if bind else ""
         print(f"mandat {mid} : {scope} <= {max_amount} (un seul appel) pour {agent_id} chez {svc['name']} ({svc['id']}){lock}")
+    elif a[:1] == ["zml"] and len(a) == 3:
+        from zyon_langage import compile_mandate, explain
+        with open(a[1], encoding="utf-8") as f: m = compile_mandate(f.read(), me)
+        w = load(); w[a[2]] = m; save(w)
+        print(f"mandat {a[2]} signé. Voici exactement ce que tu as signé :\n" + explain(m))
+    elif a[:1] == ["show"] and len(a) == 2:
+        from zyon_langage import explain
+        w = load()
+        if a[1] not in w: print("mandat inconnu"); return 1
+        print(explain(w[a[1]]))
     elif a[:1] == ["list"]:
         for mid, m in load().items():
             b = m["body"]; print(mid, b["scope"], "<=", b["max_amount"], "->", b["sub"], b.get("bind", ""))

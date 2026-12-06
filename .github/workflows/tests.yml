@@ -21,10 +21,11 @@ jobs:
       - run: python test_transparence.py
       - run: python test_horodatage.py
       - run: python test_cnsa.py
+      - run: python test_langage.py
       - name: paquet installable
         run: |
           python -m venv /tmp/v && /tmp/v/bin/pip install -q ".[mcp]"
-          mkdir /tmp/iso && cp test_zyon.py test_ap2.py test_transparence.py test_horodatage.py test_cnsa.py /tmp/iso/ && cd /tmp/iso
+          mkdir /tmp/iso && cp test_zyon.py test_ap2.py test_transparence.py test_horodatage.py test_cnsa.py test_langage.py /tmp/iso/ && cd /tmp/iso
           /tmp/v/bin/python -c "import zyon, zyon_mcp; assert 'site-packages' in zyon.__file__"
           ZYON_HUMAN_KEY=/tmp/iso/h.key /tmp/v/bin/zyon-wallet id | grep -q '^zyon:'
           /tmp/v/bin/python test_zyon.py
@@ -32,3 +33,4 @@ jobs:
           /tmp/v/bin/python test_transparence.py
           /tmp/v/bin/python test_horodatage.py
           /tmp/v/bin/python test_cnsa.py
+          /tmp/v/bin/python test_langage.py
