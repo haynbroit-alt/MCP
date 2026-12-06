@@ -9,21 +9,23 @@ OAuth répond « cette appli a accès à ton compte ». Zyon répond « cet agen
 
 **Propriété clé : le LLM ne peut pas s'autoriser lui-même.** Les mandats sont signés par l'humain, hors du LLM. Une injection de prompt ne peut ni en créer, ni en élargir, ni en réutiliser.
 
-## Ce que fait le prototype (v0.2)
+## Ce que fait le prototype (v0.3)
 | Brique | Rôle |
 |---|---|
-| Zyon ID | identité = hash de la clé publique Ed25519, aucun domaine ni CA requis |
+| Zyon ID | identité = hash de la clé publique **hybride Ed25519 + ML-DSA-65** (post-quantique, FIPS 204), aucun domaine ni CA requis |
+| Post-quantique | toute signature est hybride : un faussaire doit casser les deux algorithmes ; le classique seul est refusé par défaut |
 | Manifeste | `/.well-known/zyon.json` signé, liste les capacités (`read` / `write`) |
 | Mandat | signé par l'humain : agent précis, service précis, portée, plafond, expiration, usage unique |
 | Preuve de possession | à chaque appel, l'agent signe (nonce + capacité + hash des arguments) |
 | Révocation | l'humain annule un mandat avant usage |
-| Reçu | signé par le service, vérifié par l'agent |
+| Reçu | signé par le service, vérifié par l'agent, **numéroté et chaîné par hash** (journal infalsifiable) |
+| Équivocation | deux reçus signés au même numéro = preuve portable que le service a menti |
 | Pont MCP | 4 outils (`zyon_whoami`, `zyon_discover`, `zyon_list_mandates`, `zyon_call`) |
 | Gateway | page HTTP classique vers document structuré, marqué `verified: false` |
 
-## Démarrage (Python 3.10+, `pip install cryptography mcp`)
+## Démarrage (Python 3.10+, `pip install -r requirements.txt`, `cryptography` ≥ 50 pour ML-DSA)
 ```bash
-python3 test_zyon.py      # 28 tests du cœur (attaques comprises)
+python3 test_zyon.py      # 47 tests du cœur (attaques comprises)
 python3 test_mcp.py       # 14 tests de bout en bout, 4 processus séparés
 ```
 Démo manuelle :
@@ -37,7 +39,7 @@ python3 zyon_wallet.py revoke http://127.0.0.1:8765 m1         # annuler
 ```
 
 ## Attaques testées et bloquées
-rejeu · achat sans mandat · mandat inventé par le LLM · plafond dépassé · mauvaise portée · mandat expiré · mandat pour un autre service · mandat falsifié · émetteur non autorisé · usurpation du service · reçu modifié en transit · **vol du portefeuille complet par un autre agent** · fausse preuve de possession · arguments modifiés après signature · copie d'un mandat révoqué · rejeu après redémarrage du service.
+rejeu · achat sans mandat · mandat inventé par le LLM · plafond dépassé · mauvaise portée · mandat expiré · mandat pour un autre service · mandat falsifié · émetteur non autorisé · usurpation du service · reçu modifié en transit · **vol du portefeuille complet par un autre agent** · fausse preuve de possession · arguments modifiés après signature · copie d'un mandat révoqué · rejeu après redémarrage du service · **dégradation vers une signature classique · moitié ML-DSA retirée ou fausse · moitié Ed25519 fausse · clé hybride bricolée · reçu supprimé ou réécrit dans le journal · double version d'un reçu.**
 
 ## Limites connues (honnêtes)
 - Prototype : pas de TLS intégré (à mettre derrière HTTPS), clés et portefeuille en fichiers locaux (mode 600) non chiffrés.
@@ -45,6 +47,7 @@ rejeu · achat sans mandat · mandat inventé par le LLM · plafond dépassé ·
 - Un nonce est consommé même si l'action échoue ensuite (choix prudent).
 - Le plafond porte sur un champ `amount` : le service doit l'appliquer à son vrai prix.
 - Aucun audit de sécurité externe.
+- Post-quantique : un mandat passe de 400 o à environ 7,4 Ko. Pas encore de rotation des clés. Le journal prouve la cohérence du service, pas l'exécution dans le monde réel. Voir [`docs/RECHERCHE_QUANTIQUE.md`](docs/RECHERCHE_QUANTIQUE.md).
 
 ---
 

@@ -12,9 +12,13 @@ description: Revue de sécurité ciblée du protocole Zyon et checklist des inva
 5. L'agent vérifie chaque reçu : signature du service, `args_hash`, `service` = ID du manifeste.
 6. Toute comparaison se fait sur une sérialisation canonique (`canon`) ; ne jamais signer du JSON non canonique.
 7. Clés privées et portefeuille : fichiers en mode 600, jamais commités (`.gitignore`).
+8. Post-quantique : une clé `hyb1:` exige une signature `hyb1:` dont **les deux** moitiés (Ed25519 et ML-DSA-65) vérifient. Jamais de « l'une ou l'autre ».
+9. Anti-dégradation : `require_pq=True` par défaut côté service et client ; ne jamais le désactiver par défaut.
+10. L'ID se calcule sur la clé hybride entière : toute substitution d'une moitié change l'ID.
+11. Journal : chaque reçu porte `seq` et `prev` (hash du reçu précédent), créés sous verrou. Ne jamais réécrire ni supprimer une ligne du journal.
 
 ## Méthode de revue
 - Pour chaque changement, écris l'attaque qu'il pourrait ouvrir, puis un test adversarial dans `test_zyon.py` ou `test_mcp.py` qui la prouve bloquée.
-- Pistes encore peu couvertes : accès concurrents à `State.consume`, écarts d'horloge (`CLOCK_SKEW_S`), JSON malformé ou géant, types inattendus (`amount` en chaîne, `scope` non liste), déni de service par croissance de l'état.
+- Pistes encore peu couvertes : rotation des clés (absente), témoins de journal (absents), taille des mandats hybrides face aux limites HTTP, accès concurrents à `State.consume`, écarts d'horloge (`CLOCK_SKEW_S`), JSON malformé ou géant, types inattendus (`amount` en chaîne, `scope` non liste), déni de service par croissance de l'état.
 - Classe chaque constat : PROUVÉ (test qui échoue/passe), HYPOTHÈSE, INCONNU. Ne déclare jamais un protocole « sûr » : dis ce qui a été testé.
 - Une faille trouvée bloque la fusion jusqu'à son test et sa correction.
