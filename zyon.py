@@ -92,10 +92,16 @@ def _restrict_owner(path):
                    check=True, capture_output=True)
 
 def _write_private(path, data: str):
+    """Écriture atomique d'un fichier privé : fichier temporaire protégé, puis remplacement.
+    Une coupure en plein milieu laisse l'ancienne version intacte, jamais un fichier tronqué."""
+    tmp = path + ".tmp"
+    if os.path.exists(tmp): os.remove(tmp)
     if os.name == "nt":                       # restreindre AVANT d'écrire le secret (pas de fenêtre lisible)
-        open(path, "a").close(); _restrict_owner(path)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)   # lisible par le seul propriétaire
-    with os.fdopen(fd, "w") as f: f.write(data)
+        open(tmp, "a").close(); _restrict_owner(tmp)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)    # lisible par le seul propriétaire
+    with os.fdopen(fd, "w") as f:
+        f.write(data); f.flush(); os.fsync(f.fileno())
+    os.replace(tmp, path)
 
 def is_pq_key(pub: str) -> bool:
     return isinstance(pub, str) and pub.startswith(HYB)

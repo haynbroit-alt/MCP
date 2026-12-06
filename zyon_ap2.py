@@ -58,7 +58,9 @@ class AttestationLedger:
         if not identity.is_pq: raise ZyonError("ledger_not_post_quantum")
         self.ident, self.path, self.lock, self.entries = identity, path, threading.Lock(), []
         if path and os.path.exists(path):
-            with open(path) as f: self.entries = [json.loads(l) for l in f if l.strip()]
+            with open(path) as f: lines = [l for l in f if l.strip()]
+            try: self.entries = [json.loads(l) for l in lines]
+            except json.JSONDecodeError: raise ZyonError("ledger_corrupted")
             if not verify_ledger(self.entries, self.ident.pub): raise ZyonError("ledger_corrupted")
 
     def append(self, att: dict) -> dict:
@@ -68,8 +70,10 @@ class AttestationLedger:
             entry = {"seq": len(self.entries), "prev": prev, "ts": time.time(), "attestation": att}
             item = {"entry": entry, "sig": self.ident.sign(entry)}
             self.entries.append(item)
-            if self.path:
-                _write_private(self.path, "".join(json.dumps(e) + "\n" for e in self.entries))
+            if self.path:                                  # ajout en fin de fichier : coût constant
+                if not os.path.exists(self.path): _write_private(self.path, "")
+                with open(self.path, "a") as f:
+                    f.write(json.dumps(item) + "\n"); f.flush(); os.fsync(f.fileno())
             return item
 
     def find(self, token: str):
