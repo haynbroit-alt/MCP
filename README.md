@@ -102,6 +102,28 @@ async def main():
 asyncio.run(main())
 ```
 
+## ZML : écrire un mandat comme une phrase
+
+ZML est le langage des mandats Zyon. Principe : **ce que tu lis est exactement ce que tu signes.**
+
+```
+mandat
+agent    zyon:AbC...            # l'agent autorisé
+service  zyon:XyZ...            # le service où il peut agir
+autorise payer_facture          # une ou plusieurs capacités, séparées par des virgules
+plafond  250                    # pour CE paiement unique
+duree    2h                     # s, m, h ou j ; 30 jours maximum
+verrou   iban = "FR7612345678901234567890123"
+verrou   facture = "F-2026-042"
+```
+
+```
+zyon-wallet zml facture.zml f42    # signe le mandat
+zyon-wallet show f42               # relit le mandat SIGNÉ, signature vérifiée
+```
+
+Le langage est volontairement strict : mot inconnu, ligne en double, plafond négatif ou infini, durée hors limites, lettre déguisée (cyrillique) ou caractère invisible = refus. `show` réécrit le texte depuis le mandat signé, jamais depuis un texte fourni par l'agent.
+
 ## Zyon pour AP2 : preuve post-quantique des mandats Google AP2
 AP2 signe ses mandats et reçus en ES256 (courbe P-256), un algorithme que le NIST déprécie après 2030 et interdit après 2035 (NIST IR 8547). Or ces preuves de consentement se conservent des années. `zyon_ap2` ne remplace pas AP2 : il **contre-signe** chaque jeton en hybride Ed25519 + ML-DSA-65 et range l'attestation dans un journal numéroté et chaîné.
 ```python
@@ -123,6 +145,7 @@ python3 test_ap2.py       # attestation AP2
 python3 test_transparence.py  # journal de transparence (expérimental)
 python3 test_horodatage.py    # heure prouvée par témoins (expérimental)
 python3 test_cnsa.py          # niveau ML-DSA-87
+python3 test_langage.py       # langage ZML
 zyon-wallet id                                                 # ton ID humain
 python3 demo_shop.py 8765 <TON_ID> &                           # boutique fictive (fichier du dépôt)
 # brancher zyon-mcp comme serveur MCP stdio dans ton client (même ZYON_WALLET que zyon-wallet), puis demander zyon_whoami
