@@ -17,6 +17,8 @@ description: Revue de sécurité ciblée du protocole Zyon et checklist des inva
 10. L'ID se calcule sur la clé hybride entière (SHA-256 complet, 256 bits, jamais tronqué : voir EXP-01) : toute substitution d'une moitié change l'ID.
 11. Journal : chaque reçu porte `seq` et `prev` (hash du reçu précédent), créés sous verrou. Ne jamais réécrire ni supprimer une ligne du journal.
 12. Identité rotative : une rotation n'est valide que si la nouvelle clé a pour hash l'engagement `n` précédent ET signe l'événement. Un journal de clés ne peut que s'allonger ; toute divergence est conservée comme preuve (`duplicity`).
+13. Arguments vérifiés contre la signature de la fonction **avant** la consommation du mandat (une erreur ne brûle pas le mandat).
+14. Plafond : il porte sur le champ `amount_field` déclaré (défaut `amount`) ; absent, négatif, non numérique, NaN ou infini = refus. Seul `amount_field: None` explicite dispense du plafond.
 
 ## Méthode de revue
 - Pour chaque changement, écris l'attaque qu'il pourrait ouvrir, puis un test adversarial dans `test_zyon.py` ou `test_mcp.py` qui la prouve bloquée.

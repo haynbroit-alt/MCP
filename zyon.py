@@ -13,7 +13,7 @@ v0.3 : signatures HYBRIDES Ed25519 + ML-DSA-65 (FIPS 204, post-quantique) : un f
 v0.4 : identité ROTATIVE à pré-rotation (journal d'événements de clé). L'ID ne change jamais ; chaque rotation
        révèle la clé dont le hash avait été engagé. Migration classique -> post-quantique sans changer d'identité.
 """
-import base64, hashlib, json, os, secrets, threading, time, urllib.request
+import base64, hashlib, inspect, json, math, os, secrets, threading, time, urllib.request
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -191,6 +191,8 @@ class RotatingIdentity:
 
 # ---------- mandat (humain -> clé d'agent) ----------
 def make_mandate(user: Identity, agent_id: str, service_id: str, scope, max_amount: float, ttl_s: int):
+    """Mandat signé par l'humain `user` : l'agent `agent_id` peut appeler UNE fois, chez `service_id`,
+    une capacité de la liste `scope` (noms de capacités), pour un montant <= `max_amount`, pendant `ttl_s` secondes."""
     body = {"v": 2, "iss": user.id, "iss_pub": user.pub, "sub": agent_id, "aud": service_id,
             "scope": sorted(scope), "max_amount": float(max_amount),
             "iat": time.time(), "exp": time.time() + ttl_s, "nonce": secrets.token_urlsafe(16)}
@@ -256,7 +258,9 @@ def detect_equivocation(service_pub: str, a, b) -> bool:
 
 
 class ZyonService:
-    """capabilities: {nom: {"fn": callable, "risk": "read"|"write", "description": str}}"""
+    """Service Zyon. capabilities = {nom: {"fn": fonction, "risk": "read" | "write", "description": texte,
+    "amount_field": nom du champ montant pour le plafond (défaut "amount" ; None = capacité sans montant)}}.
+    trusted_users = IDs des humains autorisés à émettre des mandats. serve() démarre le serveur et renvoie son URL."""
     def __init__(self, name, capabilities, trusted_users, identity=None, state_path=None, require_pq=True):
         self.ident = identity or Identity()
         self.name, self.caps, self.trusted = name, capabilities, set(trusted_users)
@@ -337,6 +341,10 @@ class ZyonService:
         cap, args = req.get("capability"), req.get("args", {})
         if cap not in self.caps: raise ZyonError("capability_unknown")
         c = self.caps[cap]
+        # arguments vérifiés AVANT toute consommation de mandat : une erreur ne brûle pas le mandat
+        if not isinstance(args, dict): raise ZyonError("bad_args")
+        try: inspect.signature(c["fn"]).bind(**args)
+        except TypeError: raise ZyonError("bad_args")
         if c["risk"] == "write":                                   # lecture libre, écriture sous mandat
             m = req.get("mandate") or {}; b = m.get("body") or {}
             try: self._check_issuer(b, m.get("sig", ""))
@@ -344,7 +352,15 @@ class ZyonService:
             now = time.time()
             if b["exp"] + CLOCK_SKEW_S < now:                      raise ZyonError("mandate_expired")
             if cap not in b["scope"]:                              raise ZyonError("mandate_scope")
-            if float(args.get("amount", 0)) > b["max_amount"]:     raise ZyonError("mandate_amount_exceeded")
+            # le plafond porte sur le champ déclaré par le service (défaut "amount") ; absent ou douteux = refus.
+            # Un service sans montant doit le dire explicitement : "amount_field": None.
+            field = c.get("amount_field", "amount")
+            if field is not None:
+                if field not in args:                              raise ZyonError("amount_missing")
+                v = args[field]
+                if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
+                    raise ZyonError("amount_invalid")              # NaN, infini, négatif, texte, booléen
+                if v > b["max_amount"]:                            raise ZyonError("mandate_amount_exceeded")
             # preuve de possession : l'appelant détient la clé nommée dans le mandat (sub)
             pop, agent_pub = req.get("pop", ""), req.get("agent_pub", "")
             if not agent_pub or zyon_id(agent_pub) != b["sub"]:    raise ZyonError("agent_not_mandate_holder")
@@ -410,6 +426,8 @@ class ZyonClient:
         return b
 
     def call(self, base_url, manifest, capability, args, mandate=None):
+        """Appelle une capacité (avec mandat si elle est "write"). Renvoie le reçu vérifié ;
+        sa signature est dans self.last_signed_receipt."""
         req = {"capability": capability, "args": args, "mandate": mandate or {}}
         if mandate:
             req["agent_pub"] = self.ident.pub
