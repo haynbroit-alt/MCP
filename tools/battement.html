@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battement Zyon</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE work : un outil de poche, calme et exact, utilisé chaque matin
+   IDEA le cadran d'un pupitre de contrôle : une seule lecture, celle du jour
+   PICTURE la laisse dessinée en cases (périodes passées, aujourd'hui, à venir) et le code du jour en grand
+   COLOUR panneau acier, encre noire, blanc, rouge alarme pour « aujourd'hui » et les refus
+   TYPE Inter Tight 700 pour titres et chiffres + Inter ; code en JetBrains Mono
+   LAYOUT laptop : lecture à gauche (40 %), réglages à droite ; téléphone : titre, lecture, réglages */
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#ffffff,#1f2327);--ink:light-dark(#0b0d0f,#eef1f3);--mute:light-dark(#4d5761,#9aa5ae);--line:light-dark(#b9c1c8,#30363c);--red:#e8251a;--ok:light-dark(#0b0d0f,#eef1f3);--cell:light-dark(#c3cad0,#2a2f34);--spent:light-dark(#8e979f,#4a525a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(20px,4vw,48px);padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px));max-width:1240px;margin:0 auto}
+h1{font:700 clamp(32px,5vw,46px)/1.05 "Inter Tight",sans-serif;letter-spacing:-.02em;margin:0 0 6px;text-wrap:balance}
+.lede{margin:0 0 20px;color:var(--mute);max-width:62ch}
+.grid{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,5fr);gap:20px;align-items:start}
+@media(max-width:820px){.grid{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px}
+.read{position:sticky;top:12px}
+@media(max-width:820px){.read{position:static}}
+.state{font:600 15px/1.3 Inter,sans-serif;display:flex;gap:8px;align-items:center;margin:0 0 10px}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--spent);flex:none}
+.state.ok .dot{background:#1f9d55}.state.bad .dot{background:var(--red)}
+.big{font:700 clamp(40px,8vw,64px)/1 "Inter Tight",sans-serif;letter-spacing:-.02em;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.sub{color:var(--mute);margin:0 0 16px}
+.cells{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:4px;margin:0 0 6px}
+.cells i{display:block;aspect-ratio:1;border-radius:3px;background:var(--cell)}
+.cells i.p{background:var(--spent)}.cells i.c{background:var(--red);box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--red)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);margin:0 0 16px}
+.legend b{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.code{font:500 14px/1.5 "JetBrains Mono",ui-monospace,monospace;overflow-wrap:anywhere;background:var(--bg);border-radius:6px;padding:12px;margin:0 0 10px;min-height:3em}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button{font:600 16px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:var(--panel);cursor:pointer}
+button.alt{background:transparent;color:var(--ink)}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+button:active{transform:translateY(1px)}
+button:disabled{opacity:.45;cursor:default}
+.tabs{display:flex;gap:6px;margin:0 0 16px}
+.tabs button{background:transparent;color:var(--ink);border-color:var(--line)}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+label{display:block;font-weight:600;margin:14px 0 6px}
+label:first-child{margin-top:0}
+.hint{font-size:13px;color:var(--mute);margin:4px 0 0}
+input,textarea,select{width:100%;font:16px Inter,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+textarea{font:500 14px/1.45 "JetBrains Mono",monospace;resize:vertical;min-height:70px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.check{display:flex;gap:10px;align-items:center;font-weight:500;margin-top:14px}
+.check input{width:22px;height:22px;flex:none}
+.msg{margin:10px 0 0;font-weight:500}.msg.bad{color:var(--red)}
+.warn{border-left:4px solid var(--red);padding:8px 12px;background:var(--bg);border-radius:0 6px 6px 0;font-size:15px;margin:12px 0 0}
+[hidden]{display:none!important}
+.how{margin-top:20px}
+.how ol{margin:6px 0 0;padding-left:1.3em}.how li{margin:4px 0}
+@media(prefers-reduced-motion:no-preference){.cells i.c{animation:beat 1.6s ease-in-out infinite}}
+@keyframes beat{0%,100%{transform:scale(1)}15%{transform:scale(1.18)}30%{transform:scale(1)}}
+</style>
+</head>
+<body>
+<main class="band">
+<h1>Battement de la laisse</h1>
+<p class="lede">Le code du jour pour vos agents Zyon. Tout se calcule dans ce téléphone : le secret ne part sur aucun serveur.</p>
+
+<div class="grid">
+<section class="panel read" aria-live="polite">
+<p class="state" id="state"><span class="dot"></span><span id="stateTxt">Collez votre secret et votre laisse.</span></p>
+<div class="big" id="big">—</div>
+<p class="sub" id="sub">Période en cours</p>
+<div class="cells" id="cells"></div>
+<div class="legend"><span><b style="background:var(--spent)"></b>passées</span><span><b style="background:var(--red)"></b>en cours</span><span><b style="background:var(--cell)"></b>à venir</span></div>
+<div class="code" id="pulse">Le battement apparaîtra ici.</div>
+<div class="row">
+<button id="cpPulse" disabled>Copier le battement</button>
+<button id="cpLine" class="alt" disabled>Copier pour battements.json</button>
+</div>
+<p class="msg" id="cpMsg"></p>
+</section>
+
+<section class="panel">
+<div class="tabs" role="tablist">
+<button role="tab" id="tB" aria-selected="true">Battement du jour</button>
+<button role="tab" id="tC" aria-selected="false">Créer une laisse</button>
+</div>
+
+<div id="vB">
+<label for="seed">Secret de la laisse (64 caractères)</label>
+<textarea id="seed" rows="2" autocomplete="off" spellcheck="false" placeholder="ex. 3f9a…"></textarea>
+<label for="leash">Laisse publique (JSON)</label>
+<textarea id="leash" rows="4" spellcheck="false" placeholder='{"anchor":"…","t0":…,"period":86400,"n":30,"h":"sha384"}'></textarea>
+<div class="two">
+<div><label for="nom">Nom du mandat</label><input id="nom" value="l1" autocomplete="off"></div>
+<div style="align-self:end"><button id="go" style="width:100%">Calculer</button></div>
+</div>
+<p class="hint">Le nom est la clé que le bot lit dans battements.json.</p>
+<label class="check"><input type="checkbox" id="mem"> Se souvenir sur cet appareil</label>
+<p class="hint">Pratique, mais toute personne qui a ce téléphone déverrouillé pourra relancer le bot. Décochez pour effacer.</p>
+<p class="msg" id="msgB"></p>
+</div>
+
+<div id="vC" hidden>
+<div class="two">
+<div><label for="cn">Nombre de périodes</label><input id="cn" type="number" inputmode="numeric" min="1" max="3650" value="30"></div>
+<div><label for="cp">Durée d'une période</label>
+<select id="cp"><option value="86400" selected>1 jour</option><option value="43200">12 heures</option><option value="3600">1 heure</option><option value="604800">1 semaine</option><option value="60">1 minute (essai)</option></select></div>
+</div>
+<label for="cs">Début</label>
+<select id="cs"><option value="mid" selected>Aujourd'hui à 00:00 (heure du téléphone)</option><option value="now">Maintenant</option></select>
+<p class="hint">À minuit, le code change. Sans nouveau battement, l'agent s'arrête : pas de délai de grâce.</p>
+<button id="mk" style="margin-top:14px">Créer la laisse</button>
+<div id="out" hidden>
+<label for="oSeed">1. Secret : à garder pour vous seul</label>
+<textarea id="oSeed" rows="2" readonly></textarea>
+<div class="row" style="margin-top:8px"><button class="alt" id="cpSeed">Copier le secret</button></div>
+<div class="warn">Rangez-le dans un gestionnaire de mots de passe. Ne le donnez jamais au bot : avec lui, le bot pourrait se relancer seul.</div>
+<label for="oLeash">2. Laisse publique : à mettre dans le mandat</label>
+<textarea id="oLeash" rows="4" readonly></textarea>
+<div class="row" style="margin-top:8px"><button class="alt" id="cpLeash">Copier la laisse</button><button id="use">Calculer le battement du jour</button></div>
+</div>
+<p class="msg" id="msgC"></p>
+</div>
+
+<div class="how">
+<strong>Chaque matin</strong>
+<ol><li>Ouvrez cette page, appuyez sur Calculer.</li><li>Copiez le battement et collez-le dans battements.json, à côté du bot.</li><li>Rien à faire de plus : demain, le code d'aujourd'hui ne vaudra plus rien.</li></ol>
+</div>
+</section>
+</div>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const PRE = new TextEncoder().encode("zyon-laisse");
+const KEY = "zyon-battement-v1";
+let cur = null, timer = null;
+
+const hex = b => Array.from(b, x => x.toString(16).padStart(2, "0")).join("");
+const unhex = s => { const o = new Uint8Array(s.length / 2); for (let i = 0; i < o.length; i++) o[i] = parseInt(s.substr(i * 2, 2), 16); return o; };
+async function chain(v, k) {
+  for (let j = 0; j < k; j++) {
+    const b = new Uint8Array(PRE.length + v.length); b.set(PRE); b.set(v, PRE.length);
+    v = new Uint8Array(await crypto.subtle.digest("SHA-384", b));
+  }
+  return v;
+}
+function parseLeash(t) {
+  let L; try { L = JSON.parse(t); } catch { throw "La laisse n'est pas un JSON valide."; }
+  const keys = L && typeof L === "object" && !Array.isArray(L) ? Object.keys(L).sort().join() : "";
+  if (keys !== "anchor,h,n,period,t0" || L.h !== "sha384") throw "La laisse doit contenir exactement anchor, t0, period, n, h.";
+  if (!Number.isInteger(L.n) || L.n < 1 || L.n > 3650) throw "Nombre de périodes invalide (1 à 3650).";
+  if (!Number.isInteger(L.period) || L.period < 60) throw "Période invalide (60 s minimum).";
+  if (typeof L.t0 !== "number" || !isFinite(L.t0)) throw "Début (t0) invalide.";
+  if (typeof L.anchor !== "string" || !/^[0-9a-f]{96}$/.test(L.anchor)) throw "Ancre invalide.";
+  return L;
+}
+function cleanSeed(s) {
+  s = s.trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(s)) throw "Le secret doit faire 64 caractères 0-9 a-f.";
+  return s;
+}
+function fmtLeft(s) {
+  s = Math.max(0, Math.floor(s));
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return h ? `${h} h ${String(m).padStart(2, "0")}` : m ? `${m} min ${String(x).padStart(2, "0")} s` : `${x} s`;
+}
+const fmtDate = t => new Date(t * 1000).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+function setState(kind, txt) { $("state").className = "state " + kind; $("stateTxt").textContent = txt; }
+function drawCells(L, i) {
+  const W = 42, n = L.n;
+  let a = Math.max(0, Math.min(i - 13, n - W)); if (n <= W) a = 0;
+  const b = Math.min(n, a + W), out = [];
+  for (let k = a; k < b; k++) out.push(`<i class="${k < i ? "p" : k === i ? "c" : ""}" title="période ${k + 1}"></i>`);
+  $("cells").innerHTML = out.join("");
+}
+function resetRead() {
+  $("big").textContent = "—"; $("sub").textContent = "Période en cours"; $("cells").innerHTML = "";
+  $("pulse").textContent = "Le battement apparaîtra ici."; $("cpPulse").disabled = $("cpLine").disabled = true;
+}
+
+async function compute() {
+  $("msgB").textContent = ""; $("msgB").className = "msg"; clearInterval(timer); cur = null;
+  let seed, L;
+  try { seed = cleanSeed($("seed").value); L = parseLeash($("leash").value.trim()); }
+  catch (e) { resetRead(); setState("bad", "Données invalides"); $("msgB").textContent = e; $("msgB").className = "msg bad"; return; }
+  setState("", "Calcul…");
+  const now = Date.now() / 1000, i = Math.floor((now - L.t0) / L.period);
+  // le secret doit redonner l'ancre : on vérifie la chaîne entière
+  const p = (i >= 0 && i < L.n) ? await chain(unhex(seed), L.n - i) : null;
+  const top = p ? await chain(p, i) : await chain(unhex(seed), L.n);
+  if (hex(top) !== L.anchor) { resetRead(); setState("bad", "Ce secret ne correspond pas à cette laisse"); return; }
+  remember(seed, L);
+  if (i < 0) { resetRead(); drawCells(L, -1); setState("", "Laisse pas encore commencée"); $("sub").textContent = "Début : " + fmtDate(L.t0); return; }
+  if (i >= L.n) { resetRead(); drawCells(L, L.n); setState("bad", "Laisse terminée : créez-en une nouvelle"); $("big").textContent = L.n + " / " + L.n; return; }
+  cur = { L, i, pulse: hex(p) };
+  $("big").textContent = (i + 1) + " / " + L.n;
+  $("pulse").textContent = cur.pulse;
+  $("cpPulse").disabled = $("cpLine").disabled = false;
+  drawCells(L, i);
+  const tick = () => {
+    const left = L.t0 + (i + 1) * L.period - Date.now() / 1000;
+    if (left <= 0) { compute(); return; }
+    setState("ok", "Battement valable");
+    $("sub").textContent = `Période ${i + 1} sur ${L.n} · change dans ${fmtLeft(left)}`;
+  };
+  tick(); timer = setInterval(tick, 1000);
+}
+
+function remember(seed, L) {
+  try {
+    if ($("mem").checked) localStorage.setItem(KEY, JSON.stringify({ seed, leash: L, nom: $("nom").value }));
+    else localStorage.removeItem(KEY);
+  } catch {}
+}
+async function copy(txt, el) {
+  try { await navigator.clipboard.writeText(txt); el.textContent = "Copié."; el.className = "msg"; }
+  catch { el.textContent = "Copie refusée par le navigateur : sélectionnez le texte à la main."; el.className = "msg bad"; }
+}
+
+function tab(c) {
+  $("tB").setAttribute("aria-selected", !c); $("tC").setAttribute("aria-selected", c);
+  $("vB").hidden = c; $("vC").hidden = !c;
+}
+async function create() {
+  $("msgC").textContent = ""; $("msgC").className = "msg";
+  const n = Number($("cn").value), period = Number($("cp").value);
+  if (!Number.isInteger(n) || n < 1 || n > 3650) { $("msgC").textContent = "Entre 1 et 3650 périodes."; $("msgC").className = "msg bad"; return; }
+  let t0 = Math.floor(Date.now() / 1000);
+  if ($("cs").value === "mid") { const d = new Date(); d.setHours(0, 0, 0, 0); t0 = Math.floor(d.getTime() / 1000); }
+  const seed = crypto.getRandomValues(new Uint8Array(32));
+  const L = { anchor: hex(await chain(seed, n)), t0, period, n, h: "sha384" };
+  $("oSeed").value = hex(seed); $("oLeash").value = JSON.stringify(L); $("out").hidden = false;
+}
+
+$("go").addEventListener("click", compute);
+$("tB").addEventListener("click", () => tab(false));
+$("tC").addEventListener("click", () => tab(true));
+$("mk").addEventListener("click", create);
+$("use").addEventListener("click", () => { $("seed").value = $("oSeed").value; $("leash").value = $("oLeash").value; tab(false); compute(); });
+$("cpSeed").addEventListener("click", () => copy($("oSeed").value, $("msgC")));
+$("cpLeash").addEventListener("click", () => copy($("oLeash").value, $("msgC")));
+$("cpPulse").addEventListener("click", () => cur && copy(cur.pulse, $("cpMsg")));
+$("cpLine").addEventListener("click", () => cur && copy(JSON.stringify({ [$("nom").value.trim() || "l1"]: cur.pulse }), $("cpMsg")));
+$("mem").addEventListener("change", () => { if (!$("mem").checked) try { localStorage.removeItem(KEY); } catch {} });
+
+try {
+  const s = JSON.parse(localStorage.getItem(KEY) || "null");
+  if (s && s.seed) { $("seed").value = s.seed; $("leash").value = JSON.stringify(s.leash); $("nom").value = s.nom || "l1"; $("mem").checked = true; compute(); }
+} catch {}
+if (!window.crypto || !crypto.subtle) setState("bad", "Ce navigateur ne permet pas le calcul (SHA-384 indisponible).");
+}
+</script>
+</body>
+</html>
