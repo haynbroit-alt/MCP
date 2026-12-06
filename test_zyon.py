@@ -6,14 +6,16 @@ PASS = FAIL = 0
 
 def private_ok(path):
     """Le fichier n'est lisible que par son propriétaire : mode 600 (POSIX) ; sous Windows, chaque entrée
-    d'accès (ACE) doit désigner l'utilisateur, SYSTEM ou Administrators (l'équivalent de root), aucune héritée."""
-    import os, subprocess, getpass, re
+    d'accès (ACE) doit désigner l'utilisateur, son « OWNER RIGHTS », SYSTEM ou Administrators (l'équivalent de root), aucune héritée."""
+    import os, subprocess, getpass
     if os.name != "nt":
         return oct(os.stat(path).st_mode & 0o777) == "0o600"
     out = subprocess.run(["icacls", path], capture_output=True, text=True).stdout
-    aces = re.findall(r"([^\s:]+\\?[^\s:]*):\(", out.replace(path, "", 1))
-    permis = {getpass.getuser().lower(), "system", "administrators"}   # équivalent du mode 600 (root peut lire)
-    ok = bool(aces) and all(a.lower().split("\\")[-1] in permis for a in aces) and "(I)" not in out
+    lignes = [l.replace(path, "", 1).strip() for l in out.splitlines()]
+    aces = [l.split(":(")[0].strip().lower() for l in lignes if ":(" in l]
+    me = getpass.getuser().lower()
+    permis = {"nt authority\\system", "builtin\\administrators", "owner rights"}   # équivalent du mode 600 (root)
+    ok = bool(aces) and all(a in permis or a.split("\\")[-1] == me for a in aces) and "(I)" not in out
     if not ok: print("   icacls:", out.strip().replace("\n", " | "))
     return ok
 
