@@ -22,6 +22,7 @@ description: Revue de sécurité ciblée du protocole Zyon et checklist des inva
 15. `bind` : chaque argument verrouillé par l'humain doit être présent, égal ET de même type ; vérifié avant la consommation du nonce. Un mandat sans `bind` reste valable pour tout bénéficiaire (le dire dans la doc).
 16. Mandat absent = `mandate_missing` (oubli) ; mandat présent mais forgé = `mandate_bad_signature` (attaque). Ne jamais confondre les deux messages.
 17. AP2 (`zyon_ap2`) : on signe l'empreinte SHA-256 du jeton **exact**, jamais un jeton reformaté ; attesteur et teneur de journal hybrides obligatoires ; le journal se vérifie depuis l'origine (`seq`, `prev`, signature de chaque entrée) et se recharge en échec fermé (`ledger_corrupted`).
+18. Transparence (expérimental) : hachage RFC 6962 avec préfixes 0x00 (feuille) / 0x01 (nœud), sinon attaque par seconde préimage ; un témoin ne contresigne jamais une tête plus petite (`head_rollback`), de même taille mais autre racine (`equivocation`) ou sans preuve de cohérence valide (`history_rewritten`).
 
 ## Méthode de revue
 - Pour chaque changement, écris l'attaque qu'il pourrait ouvrir, puis un test adversarial dans `test_zyon.py` ou `test_mcp.py` qui la prouve bloquée.

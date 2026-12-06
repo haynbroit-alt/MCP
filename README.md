@@ -22,6 +22,7 @@ OAuth répond « cette appli a accès à ton compte ». Zyon répond « cet agen
 | Reçu | signé par le service, vérifié par l'agent, **numéroté et chaîné par hash** (journal infalsifiable) |
 | Équivocation | deux reçus signés au même numéro = preuve portable que le service a menti |
 | Pont MCP | 4 outils (`zyon_whoami`, `zyon_discover`, `zyon_list_mandates`, `zyon_call`) |
+| Transparence (expérimental) | `zyon_transparence` : journal de Merkle (RFC 6962) multi-protocoles, preuves d'inclusion et de cohérence, témoins qui détectent le double jeu |
 | Attestation AP2 | `zyon_ap2` : contre-signature post-quantique de mandats et reçus Google AP2 (ES256) + journal chaîné |
 | Gateway | page HTTP classique vers document structuré, marqué `verified: false` |
 
@@ -117,6 +118,7 @@ Le jeton n'est pas stocké, seulement son empreinte SHA-256. Aucune dépendance 
 python3 test_zyon.py      # tests du cœur (attaques comprises)
 python3 test_mcp.py       # 14 tests de bout en bout, 4 processus séparés
 python3 test_ap2.py       # attestation AP2
+python3 test_transparence.py  # journal de transparence (expérimental)
 zyon-wallet id                                                 # ton ID humain
 python3 demo_shop.py 8765 <TON_ID> &                           # boutique fictive (fichier du dépôt)
 # brancher zyon-mcp comme serveur MCP stdio dans ton client (même ZYON_WALLET que zyon-wallet), puis demander zyon_whoami
@@ -126,7 +128,7 @@ zyon-wallet revoke http://127.0.0.1:8765 m1                    # annuler
 ```
 
 ## Attaques testées et bloquées
-rejeu · achat sans mandat · mandat inventé par le LLM · plafond dépassé · mauvaise portée · mandat expiré · mandat pour un autre service · mandat falsifié · émetteur non autorisé · usurpation du service · reçu modifié en transit · **vol du portefeuille complet par un autre agent** · fausse preuve de possession · arguments modifiés après signature · copie d'un mandat révoqué · rejeu après redémarrage du service · **dégradation vers une signature classique · moitié ML-DSA retirée ou fausse · moitié Ed25519 fausse · clé hybride bricolée · reçu supprimé ou réécrit dans le journal · double version d'un reçu · vol de la clé courante pour prendre l'identité · attaquant quantique ayant cassé la clé classique d'origine · journal de clés modifié, raccourci ou divergent · plafond contourné par un autre champ, NaN, infini, négatif ou texte · mandat brûlé par de mauvais arguments · paiement à un autre bénéficiaire que celui verrouillé · argument verrouillé modifié après signature · attestation AP2 sur un jeton modifié, antidatée ou d'un attesteur usurpé · journal AP2 tronqué, réordonné ou réécrit.**
+rejeu · achat sans mandat · mandat inventé par le LLM · plafond dépassé · mauvaise portée · mandat expiré · mandat pour un autre service · mandat falsifié · émetteur non autorisé · usurpation du service · reçu modifié en transit · **vol du portefeuille complet par un autre agent** · fausse preuve de possession · arguments modifiés après signature · copie d'un mandat révoqué · rejeu après redémarrage du service · **dégradation vers une signature classique · moitié ML-DSA retirée ou fausse · moitié Ed25519 fausse · clé hybride bricolée · reçu supprimé ou réécrit dans le journal · double version d'un reçu · vol de la clé courante pour prendre l'identité · attaquant quantique ayant cassé la clé classique d'origine · journal de clés modifié, raccourci ou divergent · plafond contourné par un autre champ, NaN, infini, négatif ou texte · mandat brûlé par de mauvais arguments · paiement à un autre bénéficiaire que celui verrouillé · argument verrouillé modifié après signature · attestation AP2 sur un jeton modifié, antidatée ou d'un attesteur usurpé · journal AP2 tronqué, réordonné ou réécrit · journal de transparence réécrit, ramené en arrière ou montrant deux histoires.**
 
 ## Limites connues (honnêtes)
 - Prototype : pas de TLS intégré (à mettre derrière HTTPS), clés et portefeuille en fichiers locaux (mode 600) non chiffrés.
@@ -145,8 +147,8 @@ Apache 2.0 (voir [`LICENSE`](LICENSE) et [`NOTICE`](NOTICE)) : usage commercial 
 ## Journal du labo
 Hypothèses testées par des expériences reproductibles : [`docs/LABO_JOURNAL.md`](docs/LABO_JOURNAL.md) (scripts dans `experiences/`).
 
-## Concurrence
-Les mandats signés existent déjà (Google AP2, jetons de capacité libres, brouillons IETF). Zyon se positionne en couche post-quantique et de preuve compatible avec eux : voir [`docs/CONCURRENCE.md`](docs/CONCURRENCE.md).
+## Positionnement : une couche neutre
+Zyon ne remplace aucun protocole de paiement ou d'autorisation d'agents (Google AP2, Mastercard, Visa, Stripe, jetons de capacité libres). Il leur ajoute ce qu'aucun ne fournit seul : signature post-quantique, journal de transparence commun et témoins indépendants. Voir [`docs/CONCURRENCE.md`](docs/CONCURRENCE.md).
 
 ## Entretiens développeurs
 Script et seuils de décision : [`docs/ENTRETIENS.md`](docs/ENTRETIENS.md).
