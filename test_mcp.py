@@ -53,7 +53,7 @@ async def main():
         r = await call("zyon_call", {"url": URL, "capability": "search", "args": {"query": "casque"}})
         check("lecture libre + reçu vérifié", r["ok"] and r["receipt"]["result"][0]["price"] == 40.0)
         r = await call("zyon_call", {"url": URL, "capability": "buy", "args": {"item": "casque", "amount": 40.0}})
-        check("achat sans mandat refusé", r.get("error") == "mandate_bad_signature")
+        check("achat sans mandat refusé", r.get("error") == "mandate_missing")
         r = await call("zyon_call", {"url": URL, "capability": "buy", "args": {"item": "casque", "amount": 40.0}, "mandate_id": "invente"})
         check("mandat inventé par le LLM refusé", r.get("error") == "mandate_not_in_wallet")
         r = await call("zyon_call", {"url": URL, "capability": "buy", "args": {"item": "casque", "amount": 900.0}, "mandate_id": "m1"})

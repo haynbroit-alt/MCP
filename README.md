@@ -9,19 +9,20 @@ OAuth répond « cette appli a accès à ton compte ». Zyon répond « cet agen
 
 **Propriété clé : le LLM ne peut pas s'autoriser lui-même.** Les mandats sont signés par l'humain, hors du LLM. Une injection de prompt ne peut ni en créer, ni en élargir, ni en réutiliser.
 
-## Ce que fait le prototype (ZYON Q, v0.4)
+## Ce que fait le prototype (ZYON Q, v0.5)
 | Brique | Rôle |
 |---|---|
 | Zyon ID | identité = hash SHA-256 complet (256 bits) de la clé publique **hybride Ed25519 + ML-DSA-65** (post-quantique, FIPS 204), aucun domaine ni CA requis |
 | Post-quantique | toute signature est hybride : un faussaire doit casser les deux algorithmes ; le classique seul est refusé par défaut |
-| Identité rotative | `zyonr:` : l'ID ne change jamais ; pré-rotation par hash ; migration classique vers post-quantique sans changer d'identité |
+| Identité rotative | `zyonr:` : l'ID ne change jamais ; pré-rotation par hash ; migration classique vers post-quantique sans changer d'identité (disponible pour les services et les humains, pas encore branchée sur les agents) |
 | Manifeste | `/.well-known/zyon.json` signé, liste les capacités (`read` / `write`) |
-| Mandat | signé par l'humain : agent précis, service précis, portée, plafond, expiration, usage unique |
+| Mandat | signé par l'humain : agent précis, service précis, portée, plafond **par paiement**, expiration, usage unique, et en option des arguments verrouillés (`bind` : bénéficiaire, n° de facture) |
 | Preuve de possession | à chaque appel, l'agent signe (nonce + capacité + hash des arguments) |
 | Révocation | l'humain annule un mandat avant usage |
 | Reçu | signé par le service, vérifié par l'agent, **numéroté et chaîné par hash** (journal infalsifiable) |
 | Équivocation | deux reçus signés au même numéro = preuve portable que le service a menti |
 | Pont MCP | 4 outils (`zyon_whoami`, `zyon_discover`, `zyon_list_mandates`, `zyon_call`) |
+| Attestation AP2 | `zyon_ap2` : contre-signature post-quantique de mandats et reçus Google AP2 (ES256) + journal chaîné |
 | Gateway | page HTTP classique vers document structuré, marqué `verified: false` |
 
 ## Installation
@@ -56,12 +57,66 @@ Sortie attendue : `{'saved': 'bonjour'}` puis `refusé : mandate_replayed`. La s
 
 **Capacités.** `{"fn": fonction, "risk": "read" | "write", "description": texte, "amount_field": "amount"}`. Une capacité `write` exige un mandat. Le plafond porte sur le champ nommé par `amount_field` (par défaut `amount`) : s'il est absent, négatif, non numérique, NaN ou infini, l'appel est refusé. Une capacité sans montant (suppression…) doit le déclarer : `"amount_field": None`. Des arguments qui ne correspondent pas à la fonction sont refusés (`bad_args`) **sans** consommer le mandat.
 
+**Un mandat = un appel.** « Plafond 100 » veut dire *un* paiement d'au plus 100, pas un budget de 100 : il faut un mandat par paiement. Le montant d'un mandat ne se « dépense » pas en plusieurs fois.
+
+**Verrouiller le bénéficiaire.** Par défaut, un mandat `pay_invoice` plafonné à 100 permet de payer *n'importe qui* jusqu'à 100. Pour l'interdire, l'humain fixe les arguments sensibles dans le mandat :
+```python
+mandat = make_mandate(human, agent.ident.id, manifest["id"], ["pay_invoice"], 100, 3600,
+                      bind={"iban": "FR7612345", "invoice": "F-42"})   # autre IBAN ou autre facture -> mandate_bind_mismatch
+```
+En ligne de commande : `zyon-wallet issue URL AGENT_ID pay_invoice 100 3600 f42 iban=FR7612345 invoice=F-42` (valeurs texte).
+
+**Erreurs fréquentes.** `mandate_missing` : aucun mandat fourni. `mandate_not_in_wallet` (pont MCP) : `mandate_id` inconnu. `mandate_bad_signature` : mandat modifié ou forgé (là, c'est une attaque ou un bug).
+
 **Fichiers.** Les clés et le portefeuille sont créés dans le dossier courant, lisibles par leur seul propriétaire : `human.key`, `wallet.json`, `agent.key`. Pour les placer ailleurs : variables `ZYON_HUMAN_KEY`, `ZYON_WALLET`, `ZYON_AGENT_KEY`. Lancer la commande depuis un autre dossier crée une **nouvelle** identité.
+
+## Brancher `zyon-mcp` dans un client MCP
+`zyon-mcp --help` affiche l'aide sans rien créer. Configuration type (Claude Desktop, `claude_desktop_config.json`) :
+```json
+{"mcpServers": {"zyon": {"command": "zyon-mcp",
+  "env": {"ZYON_AGENT_KEY": "/chemin/agent.key", "ZYON_WALLET": "/chemin/wallet.json"}}}}
+```
+`ZYON_WALLET` doit être **le même fichier** que celui de `zyon-wallet`. Outils exposés :
+| Outil | Arguments | Rôle |
+|---|---|---|
+| `zyon_whoami` | — | ID de l'agent (à donner à `zyon-wallet issue`) |
+| `zyon_discover` | `url`, `expect_id` (optionnel) | vérifie le manifeste signé, liste les capacités |
+| `zyon_list_mandates` | — | mandats disponibles (noms, portée, plafond), sans les signatures |
+| `zyon_call` | `url`, `capability`, `args` (objet), `mandate_id` (pour `write`) | appel signé, renvoie le reçu vérifié |
+
+Client Python officiel (`mcp` ≥ 2) :
+```python
+import asyncio
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+async def main():
+    async with stdio_client(StdioServerParameters(command="zyon-mcp")) as (r, w):
+        async with ClientSession(r, w) as s:
+            await s.initialize()
+            print(await s.call_tool("zyon_whoami", {}))
+            print(await s.call_tool("zyon_call", {"url": "http://127.0.0.1:8765", "capability": "buy",
+                                                  "args": {"item": "casque", "amount": 30}, "mandate_id": "m1"}))
+asyncio.run(main())
+```
+
+## Zyon pour AP2 : preuve post-quantique des mandats Google AP2
+AP2 signe ses mandats et reçus en ES256 (courbe P-256), un algorithme que le NIST déprécie après 2030 et interdit après 2035 (NIST IR 8547). Or ces preuves de consentement se conservent des années. `zyon_ap2` ne remplace pas AP2 : il **contre-signe** chaque jeton en hybride Ed25519 + ML-DSA-65 et range l'attestation dans un journal numéroté et chaîné.
+```python
+from zyon import Identity
+from zyon_ap2 import attest, verify_attestation, AttestationLedger
+moi = Identity.load_or_create("attesteur.key")
+journal = AttestationLedger(moi, "ap2_journal.jsonl")
+journal.append(attest(moi, jeton_ap2, "cart_mandate", {"commande": "C-1"}))  # jeton_ap2 : la chaîne SD-JWT reçue
+verify_attestation(journal.find(jeton_ap2)[0]["entry"]["attestation"], jeton_ap2)   # True
+tete = journal.head()     # tête signée à publier ou faire contresigner, pour figer l'historique
+```
+Le jeton n'est pas stocké, seulement son empreinte SHA-256. Aucune dépendance au SDK AP2. Tests : `python3 test_ap2.py` (24 tests dont 13 attaques). Limite : prouve **quel** jeton existait et **quand** il a été attesté, pas que la signature ES256 d'origine était valide (à vérifier avec le SDK AP2 avant d'attester).
 
 ## Démo complète (nécessite le dépôt : `git clone https://github.com/haynbroit-alt/MCP && cd MCP`)
 ```bash
 python3 test_zyon.py      # tests du cœur (attaques comprises)
 python3 test_mcp.py       # 14 tests de bout en bout, 4 processus séparés
+python3 test_ap2.py       # attestation AP2
 zyon-wallet id                                                 # ton ID humain
 python3 demo_shop.py 8765 <TON_ID> &                           # boutique fictive (fichier du dépôt)
 # brancher zyon-mcp comme serveur MCP stdio dans ton client (même ZYON_WALLET que zyon-wallet), puis demander zyon_whoami
@@ -71,16 +126,16 @@ zyon-wallet revoke http://127.0.0.1:8765 m1                    # annuler
 ```
 
 ## Attaques testées et bloquées
-rejeu · achat sans mandat · mandat inventé par le LLM · plafond dépassé · mauvaise portée · mandat expiré · mandat pour un autre service · mandat falsifié · émetteur non autorisé · usurpation du service · reçu modifié en transit · **vol du portefeuille complet par un autre agent** · fausse preuve de possession · arguments modifiés après signature · copie d'un mandat révoqué · rejeu après redémarrage du service · **dégradation vers une signature classique · moitié ML-DSA retirée ou fausse · moitié Ed25519 fausse · clé hybride bricolée · reçu supprimé ou réécrit dans le journal · double version d'un reçu · vol de la clé courante pour prendre l'identité · attaquant quantique ayant cassé la clé classique d'origine · journal de clés modifié, raccourci ou divergent · plafond contourné par un autre champ, NaN, infini, négatif ou texte · mandat brûlé par de mauvais arguments.**
+rejeu · achat sans mandat · mandat inventé par le LLM · plafond dépassé · mauvaise portée · mandat expiré · mandat pour un autre service · mandat falsifié · émetteur non autorisé · usurpation du service · reçu modifié en transit · **vol du portefeuille complet par un autre agent** · fausse preuve de possession · arguments modifiés après signature · copie d'un mandat révoqué · rejeu après redémarrage du service · **dégradation vers une signature classique · moitié ML-DSA retirée ou fausse · moitié Ed25519 fausse · clé hybride bricolée · reçu supprimé ou réécrit dans le journal · double version d'un reçu · vol de la clé courante pour prendre l'identité · attaquant quantique ayant cassé la clé classique d'origine · journal de clés modifié, raccourci ou divergent · plafond contourné par un autre champ, NaN, infini, négatif ou texte · mandat brûlé par de mauvais arguments · paiement à un autre bénéficiaire que celui verrouillé · argument verrouillé modifié après signature · attestation AP2 sur un jeton modifié, antidatée ou d'un attesteur usurpé · journal AP2 tronqué, réordonné ou réécrit.**
 
 ## Limites connues (honnêtes)
 - Prototype : pas de TLS intégré (à mettre derrière HTTPS), clés et portefeuille en fichiers locaux (mode 600) non chiffrés.
 - Confiance « humain vers service » : le service doit connaître l'ID de l'humain. Il n'y a pas encore d'annuaire ni de liaison avec un compte existant.
-- Un nonce est consommé même si l'action échoue ensuite (choix prudent).
+- Un nonce est consommé si la fonction du service échoue pendant l'action (choix prudent ; les arguments, eux, sont vérifiés avant).
 - Le plafond porte sur le champ déclaré (`amount_field`) : le service doit y mettre son vrai prix (la démo refuse un prix inexact).
-- Un nonce est aussi consommé si la fonction du service échoue pendant l'action (les arguments, eux, sont vérifiés avant).
+- Pas de budget cumulé : un mandat = un appel.
 - Aucun audit de sécurité externe.
-- Post-quantique : un mandat passe de 400 o à environ 7,4 Ko. Pas encore de rotation des clés. Le journal prouve la cohérence du service, pas l'exécution dans le monde réel. Voir [`docs/RECHERCHE_QUANTIQUE.md`](docs/RECHERCHE_QUANTIQUE.md).
+- Post-quantique : un mandat passe de 400 o à environ 7,4 Ko. Les agents n'utilisent pas encore l'identité rotative. Le journal prouve la cohérence du service, pas l'exécution dans le monde réel. Voir [`docs/RECHERCHE_QUANTIQUE.md`](docs/RECHERCHE_QUANTIQUE.md).
 
 ---
 
@@ -93,28 +148,8 @@ Hypothèses testées par des expériences reproductibles : [`docs/LABO_JOURNAL.m
 ## Concurrence
 Les mandats signés existent déjà (Google AP2, jetons de capacité libres, brouillons IETF). Zyon se positionne en couche post-quantique et de preuve compatible avec eux : voir [`docs/CONCURRENCE.md`](docs/CONCURRENCE.md).
 
-## Script d'entretien : 10 développeurs, 20 min chacun
-La liste nominative des cibles et les messages d'approche sont gardés **hors du dépôt public** (page privée de lhassan).
-Questions ajoutées pour les auteurs de projets concurrents :
-7. « Qu'est-ce qui vous a fait choisir votre format de jeton ? Qu'est-ce qui vous gêne dedans ? »
-8. « Le post-quantique est-il dans votre feuille de route ? Un client ou un auditeur l'a-t-il demandé ? »
-9. « Combien de temps faut-il conserver la preuve d'une action d'agent (audit, litige, conformité) ? »
-10. « Un module qui ajoute signature hybride et reçu chaîné à vos jetons existants vous intéresserait-il ? »
-
-**Cible** : des développeurs qui exposent déjà des actions à des agents (serveurs MCP, API de paiement, réservation, e-commerce, outils internes).
-
-**Ne pas vendre. Faire raconter.**
-1. « Raconte-moi la dernière fois qu'un agent a fait une action dans ton système. Comment l'as-tu autorisée ? »
-2. « Qu'est-ce qui t'empêche aujourd'hui de laisser un agent faire un paiement ou une suppression ? »
-3. « As-tu déjà eu un incident ou une frayeur (injection de prompt, action non voulue) ? Combien ça a coûté ? »
-4. *Montrer la démo (2 min) : achat sous mandat, puis plafond, vol du portefeuille, révocation.*
-5. « Qu'est-ce qui manque pour que tu l'utilises en production ? »
-6. « Si c'était une bibliothèque libre, l'intégrerais-tu ce mois-ci ? Si c'était un service hébergé (journal d'audit, révocation, tableau de bord), combien paierais-tu par mois ? »
-
-**Seuils de décision (fixés AVANT les entretiens)**
-- ≥ 3 sur 10 racontent une vraie douleur (incident, action bloquée faute de confiance) : **continuer**.
-- ≥ 2 sur 10 acceptent d'intégrer un pilote avec date : **construire la v1**.
-- Sinon : **arrêter ou pivoter** et inscrire la cause au cimetière.
+## Entretiens développeurs
+Script et seuils de décision : [`docs/ENTRETIENS.md`](docs/ENTRETIENS.md).
 
 ---
 

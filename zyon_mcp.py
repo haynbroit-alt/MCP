@@ -1,11 +1,21 @@
 """Pont MCP <-> Zyon. Le LLM voit 4 outils ; il ne peut JAMAIS créer ni modifier un mandat.
-Les mandats sont émis par l'humain (wallet.json, hors du LLM) ; l'agent ne cite qu'un mandate_id."""
+Les mandats sont émis par l'humain (wallet.json, hors du LLM) ; l'agent ne cite qu'un mandate_id.
+
+Usage : zyon-mcp   (serveur MCP sur stdio ; à lancer par un client MCP, pas à la main)
+Variables : ZYON_AGENT_KEY (défaut agent.key), ZYON_WALLET (défaut wallet.json), relatifs au dossier courant.
+Outils : zyon_whoami() ; zyon_discover(url, expect_id="") ; zyon_list_mandates() ;
+         zyon_call(url, capability, args, mandate_id="")"""
 import json, os
 from mcp.server.mcpserver import MCPServer
 from zyon import Identity, ZyonClient, ZyonError
 
 mcp = MCPServer("zyon-bridge")
-client = ZyonClient(Identity.load_or_create(os.environ.get("ZYON_AGENT_KEY", "agent.key")))
+_client = None
+def _agent():                       # créée au premier usage : « zyon-mcp --help » ne crée aucune clé
+    global _client
+    if _client is None:
+        _client = ZyonClient(Identity.load_or_create(os.environ.get("ZYON_AGENT_KEY", "agent.key")))
+    return _client
 WALLET = os.environ.get("ZYON_WALLET", "wallet.json")
 _manifests = {}
 
@@ -18,13 +28,13 @@ def _wallet():
 @mcp.tool()
 def zyon_whoami() -> dict:
     """Donne l'identité Zyon de cet agent. L'humain doit délivrer ses mandats à cet ID."""
-    return {"agent_id": client.ident.id}
+    return {"agent_id": _agent().ident.id}
 
 @mcp.tool()
 def zyon_discover(url: str, expect_id: str = "") -> dict:
     """Découvre un service Zyon : vérifie la signature du manifeste et liste ses capacités (risk=read|write)."""
     try:
-        m = client.discover(url, expect_id or None)
+        m = _agent().discover(url, expect_id or None)
     except ZyonError as e:
         return {"ok": False, "error": str(e)}
     _manifests[url] = m
@@ -48,13 +58,16 @@ def zyon_call(url: str, capability: str, args: dict, mandate_id: str = "") -> di
     if mandate_id and mandate is None:
         return {"ok": False, "error": "mandate_not_in_wallet"}
     try:
-        rec = client.call(url, _manifests[url], capability, args, mandate)
+        rec = _agent().call(url, _manifests[url], capability, args, mandate)
     except ZyonError as e:
         return {"ok": False, "error": str(e)}
     return {"ok": True, "verified": True, "receipt": rec}
 
 def main():
-    mcp.run()
+    import sys
+    if any(x in ("-h", "--help", "help") for x in sys.argv[1:]):
+        print(__doc__); return
+    _agent(); mcp.run()
 
 if __name__ == "__main__":
     main()

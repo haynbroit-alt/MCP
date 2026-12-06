@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zyon"
-version = "0.4.1"
+version = "0.5.0"
 description = "Mandats signés post-quantiques (Ed25519 + ML-DSA-65) pour agents IA, avec reçus chaînés et pont MCP"
 readme = "README.md"
 license = "Apache-2.0"
@@ -24,4 +24,4 @@ zyon-mcp = "zyon_mcp:main"
 Source = "https://github.com/haynbroit-alt/MCP"
 
 [tool.setuptools]
-py-modules = ["zyon", "zyon_wallet", "zyon_mcp"]
+py-modules = ["zyon", "zyon_wallet", "zyon_mcp", "zyon_ap2"]

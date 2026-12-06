@@ -19,6 +19,9 @@ description: Revue de sécurité ciblée du protocole Zyon et checklist des inva
 12. Identité rotative : une rotation n'est valide que si la nouvelle clé a pour hash l'engagement `n` précédent ET signe l'événement. Un journal de clés ne peut que s'allonger ; toute divergence est conservée comme preuve (`duplicity`).
 13. Arguments vérifiés contre la signature de la fonction **avant** la consommation du mandat (une erreur ne brûle pas le mandat).
 14. Plafond : il porte sur le champ `amount_field` déclaré (défaut `amount`) ; absent, négatif, non numérique, NaN ou infini = refus. Seul `amount_field: None` explicite dispense du plafond.
+15. `bind` : chaque argument verrouillé par l'humain doit être présent, égal ET de même type ; vérifié avant la consommation du nonce. Un mandat sans `bind` reste valable pour tout bénéficiaire (le dire dans la doc).
+16. Mandat absent = `mandate_missing` (oubli) ; mandat présent mais forgé = `mandate_bad_signature` (attaque). Ne jamais confondre les deux messages.
+17. AP2 (`zyon_ap2`) : on signe l'empreinte SHA-256 du jeton **exact**, jamais un jeton reformaté ; attesteur et teneur de journal hybrides obligatoires ; le journal se vérifie depuis l'origine (`seq`, `prev`, signature de chaque entrée) et se recharge en échec fermé (`ledger_corrupted`).
 
 ## Méthode de revue
 - Pour chaque changement, écris l'attaque qu'il pourrait ouvrir, puis un test adversarial dans `test_zyon.py` ou `test_mcp.py` qui la prouve bloquée.
