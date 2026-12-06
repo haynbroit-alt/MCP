@@ -24,4 +24,4 @@ zyon-mcp = "zyon_mcp:main"
 Source = "https://github.com/haynbroit-alt/MCP"
 
 [tool.setuptools]
-py-modules = ["zyon", "zyon_wallet", "zyon_mcp", "zyon_ap2", "zyon_transparence", "zyon_langage", "zyon_anonyme"]
+py-modules = ["zyon", "zyon_wallet", "zyon_mcp", "zyon_ap2", "zyon_transparence", "zyon_langage", "zyon_anonyme", "zyon_garde"]

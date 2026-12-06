@@ -111,3 +111,10 @@ Mesures sur la machine de test (Linux, Python 3.12). PROUVÉ = mesuré ou testé
 - **Faiblesse commune (PROUVÉ par construction).** Voler la graine (Zyon) ou la clé de battement (HBHC) permet de battre à la place du propriétaire. Un humain peut aussi donner d'avance des battements futurs, ce qui allonge la laisse.
 - **Probabilité que personne n'ait publié exactement cette combinaison : 50 % (HYPOTHÈSE, revue à la baisse après A2A n° 2323).** Recherche faite sur le web ouvert, pas dans les bases de brevets.
 
+## EXP-12 — Garde-laisse pour agents hors Zyon (6 décembre 2026)
+- **Besoin.** Tester la laisse sur un agent réel qui dépense de l'argent sur un service qui ne connaît pas Zyon, sans risque de casser son fonctionnement.
+- **Ce qui a été fait.** `zyon_garde.py` : l'agent consulte la laisse avant chaque action. Mode observation (24 h recommandées) : rien n'est bloqué, chaque décision est notée « autorisé » ou « aurait bloqué » avec sa raison ; `bilan()` résume. Mode blocage ensuite.
+- **Règle de sûreté (PROUVÉ, testée).** Vendre, fermer une position, stop-loss, annuler : jamais bloqués, pour qu'une laisse ne puisse pas empêcher de sortir d'un marché.
+- **Résultat (PROUVÉ, testé).** `test_garde.py` : 18 tests, 0 échec (fichier de battements absent ou corrompu, battement d'une autre laisse, laisse terminée, mode inconnu, laisse mal formée).
+- **Limite (PROUVÉ par construction).** Garde interne = fusible contre une panne ou un humain absent, pas contre un agent compromis qui l'ignore.
+

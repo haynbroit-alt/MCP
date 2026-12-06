@@ -25,7 +25,7 @@ jobs:
       - name: tests du cœur contre le paquet installé
         shell: bash
         run: |
-          mkdir ../iso && cp test_zyon.py test_ap2.py test_transparence.py test_horodatage.py test_cnsa.py test_langage.py test_anonyme.py test_laisse.py ../iso/ && cd ../iso
+          mkdir ../iso && cp test_zyon.py test_ap2.py test_transparence.py test_horodatage.py test_cnsa.py test_langage.py test_anonyme.py test_laisse.py test_garde.py ../iso/ && cd ../iso
           python -c "import zyon, zyon_mcp; assert 'site-packages' in zyon.__file__, zyon.__file__"
           ZYON_HUMAN_KEY=h.key zyon-wallet id | grep -q '^zyon:'
           python test_zyon.py
@@ -36,3 +36,4 @@ jobs:
           python test_langage.py
           python test_anonyme.py
           python test_laisse.py
+          python test_garde.py
