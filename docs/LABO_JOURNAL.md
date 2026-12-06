@@ -59,4 +59,12 @@ Mesures sur la machine de test (Linux, Python 3.12). PROUVÉ = mesuré ou testé
 | mandat | 7 462 o | 10 073 o (+35 %) |
 | signer | 0,95 ms | 1,44 ms |
 | vérifier | 0,45 ms | 0,71 ms |
-- **Limites honnêtes (HYPOTHÈSE, de mémoire, à vérifier dans le texte CNSA 2.0).** Zyon n'est pas « conforme CNSA » : CNSA 2.0 vise ML-DSA-87 seul (ou LMS/XMSS) et SHA-384/512, alors que Zyon ajoute Ed25519 (hors CNSA) et utilise SHA-256 pour les identifiants et les journaux. Pour un client défense, il faudrait un mode « ML-DSA-87 seul + SHA-384 », puis une évaluation officielle. Aucune certification n'est revendiquée.
+- **Limites honnêtes (vérifiées depuis dans la FAQ NSA, voir EXP-06).** Zyon n'est pas « conforme CNSA » : CNSA 2.0 vise ML-DSA-87 seul (ou LMS/XMSS) et SHA-384/512, alors que Zyon ajoute Ed25519 (hors CNSA) et utilise SHA-256 pour les identifiants et les journaux. Pour un client défense, il faudrait un mode « ML-DSA-87 seul + SHA-384 », puis une évaluation officielle. Aucune certification n'est revendiquée.
+
+## EXP-06 — Profil CNSA strict : ML-DSA-87 seul + SHA-384 (6 décembre 2026)
+- **Source (PROUVÉ, lu).** FAQ NSA CNSA 2.0 : ML-DSA-87 pour tous les niveaux de classification ; SHA-384 ou SHA-512 ; seuls les hybrides identifiés par la NSA comptent. https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF
+- **Ce qui a été fait.** Nouveau préfixe `cnsa2:` (clé et signature ML-DSA-87 seules), ID `zyon5:` en SHA-384, hachage SHA-384 des arguments, de la preuve de possession et de la chaîne de reçus quand le service est `cnsa2:`, option `cnsa_strict` côté service et client. Le mode par défaut est inchangé.
+- **Résultat (PROUVÉ, mesuré).** `test_cnsa.py` : 33 tests, 0 échec (17 nouveaux, dont 10 adversariaux : relabellisation de signature ou de clé dans les deux sens, ajout d'une clé Ed25519, humain, agent ou service hybride refusé, preuve de possession en SHA-256 refusée). Toutes les autres suites inchangées. Mandat CNSA : 9 966 o ; signer 1,9 ms ; vérifier 0,6 ms.
+- **Limites (PROUVÉ).** Le journal d'attestations AP2 et le journal de transparence restent en SHA-256 et en hybride : ils ne font pas partie du profil strict. L'identité rotative (pré-rotation) n'a pas de variante CNSA.
+- **Statut.** Aligné sur les algorithmes de CNSA 2.0. NON évalué, NON certifié (pas de CMVP/FIPS 140-3 de la bibliothèque utilisée dans ce contexte, pas d'homologation). Ne jamais écrire « conforme ».
+

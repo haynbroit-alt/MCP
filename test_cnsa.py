@@ -55,6 +55,50 @@ check("adversarial : client CNSA refuse un service de niveau 65", raises(lambda:
 mfc = agent65.discover(u65); m = make_mandate(humain65, agent65.ident.id, mfc["id"], ["buy"], 10, 60)
 check("compatibilité : service et agent par défaut (65) inchangés", agent65.call(u65, mfc, "buy", {"item": "y", "amount": 1}, m)["result"] == {"ok": "y"})
 
+
+# ---------- profil STRICT CNSA 2.0 : ML-DSA-87 seul + SHA-384 ----------
+from zyon import is_cnsa_key, args_hash, receipt_hash, verify_chain, Identity as I
+c = I(level="cnsa")
+check("clé CNSA : préfixe cnsa2, aucune clé Ed25519, niveau 87", c.pub.startswith("cnsa2:") and "." not in c.pub and pq_level(c.pub) == 87 and is_cnsa_key(c.pub))
+check("ID CNSA : préfixe zyon5 et empreinte SHA-384 (48 octets)", c.id.startswith("zyon5:") and len(c.id) - 6 >= 64)
+sc = c.sign(msg)
+check("signature CNSA vérifiée", verify(c.pub, msg, sc))
+check("adversarial : signature CNSA relabellisée hyb2 refusée", not verify(c.pub, msg, "hyb2:" + sc[6:]))
+check("adversarial : signature hybride 87 présentée pour une clé CNSA refusée", not verify(c.pub, msg, i87.sign(msg)))
+check("adversarial : signature CNSA présentée pour une clé hybride 87 refusée", not verify(i87.pub, msg, sc))
+check("adversarial : clé CNSA relabellisée hyb2 -> ID différent", zyon_id("hyb2:" + c.pub[6:]) != c.id)
+check("adversarial : une clé Ed25519 ne peut pas être ajoutée au profil CNSA", raises(lambda: I(sk=I(pq=False)._sk, level="cnsa"), "cnsa_no_classical_key"))
+p5 = os.path.join(d, "kc.key"); kc = I.load_or_create(p5, level="cnsa"); kc2 = I.load_or_create(p5)
+check("clé CNSA sauvegardée et rechargée à l'identique", kc.id == kc2.id and is_cnsa_key(kc2.pub))
+check("hachage SHA-384 pour un service CNSA, SHA-256 sinon", len(args_hash({"a": 1}, c.pub)) == 96 and len(args_hash({"a": 1}, i87.pub)) == 64)
+
+hc, ac = I(level="cnsa"), I(level="cnsa")
+svc5 = ZyonService("cnsa", {"buy": {"fn": achat, "risk": "write", "description": "achat"}},
+                   [hc.id, humain87.id], I(level="cnsa"), min_pq_level=87, cnsa_strict=True)
+u5 = svc5.serve()
+cli5 = ZyonClient(ac, min_pq_level=87, cnsa_strict=True)
+mf5 = cli5.discover(u5)
+check("manifeste : alg ml-dsa-87, hachage sha-384, cnsa_strict", mf5["alg"] == "ml-dsa-87" and mf5["hash"] == "sha384" and mf5["cnsa_strict"] is True)
+m = make_mandate(hc, ac.id, mf5["id"], ["buy"], 10, 60)
+r = cli5.call(u5, mf5, "buy", {"item": "z", "amount": 3}, m); s1 = cli5.last_signed_receipt
+check("chaîne complète CNSA stricte acceptée", r["result"] == {"ok": "z"} and len(r["args_hash"]) == 96)
+cli5.call(u5, mf5, "buy", {"item": "z2", "amount": 3}, make_mandate(hc, ac.id, mf5["id"], ["buy"], 10, 60)); s2 = cli5.last_signed_receipt
+check("reçus CNSA chaînés en SHA-384 et vérifiés", verify_chain(mf5["pub"], [s1, s2])
+      and s2["receipt"]["prev"] == receipt_hash(s1["receipt"], mf5["pub"]) and len(s2["receipt"]["prev"]) == 96)
+m = make_mandate(humain87, ac.id, mf5["id"], ["buy"], 10, 60)
+check("adversarial : humain hybride 87 refusé par un service CNSA strict", raises(lambda: cli5.call(u5, mf5, "buy", {"item": "x", "amount": 1}, m), "mandate_issuer_not_cnsa"))
+cli87 = ZyonClient(I(level=87), min_pq_level=87); mfx = cli87.discover(u5)
+m = make_mandate(hc, cli87.ident.id, mfx["id"], ["buy"], 10, 60)
+check("adversarial : agent hybride 87 refusé par un service CNSA strict", raises(lambda: cli87.call(u5, mfx, "buy", {"item": "x", "amount": 1}, m), "agent_not_cnsa"))
+check("adversarial : client CNSA strict refuse un service hybride 87", raises(lambda: cli5.discover(url), "service_not_cnsa"))
+# dégradation du hachage : preuve de possession calculée en SHA-256 envoyée à un service CNSA
+from zyon import _post, canon
+import hashlib
+m = make_mandate(hc, ac.id, mf5["id"], ["buy"], 10, 60); args = {"item": "x", "amount": 1}
+pop = ac.sign({"nonce": m["body"]["nonce"], "capability": "buy", "args_hash": hashlib.sha256(canon(args)).hexdigest()})
+ok = raises(lambda: _post(u5 + "/zyon/call", {"capability": "buy", "args": args, "mandate": m, "agent_pub": ac.pub, "pop": pop}), "agent_bad_pop")
+check("adversarial : preuve de possession en SHA-256 refusée par un service CNSA", ok)
+
 # mesures (affichées, pour la doc)
 def mesure(ident):
     mm = make_mandate(ident, agent87.ident.id, "zyon:x", ["buy"], 10, 60)
@@ -64,7 +108,7 @@ def mesure(ident):
     t = time.time()
     for _ in range(30): verify(ident.pub, mm["body"], sig)
     return len(json.dumps(mm)), ts, (time.time() - t) / 30 * 1000, len(ident.pub), len(sig)
-for nom, ident in (("ML-DSA-65", Identity()), ("ML-DSA-87", Identity(level=87))):
+for nom, ident in (("ML-DSA-65", Identity()), ("ML-DSA-87", Identity(level=87)), ("CNSA ML-DSA-87 seul", Identity(level="cnsa"))):
     taille, ts, tv, tp, tsg = mesure(ident)
     print(f"     mesure {nom}: mandat {taille} o, clé publique {tp} car., signature {tsg} car., signer {ts:.2f} ms, vérifier {tv:.2f} ms")
 

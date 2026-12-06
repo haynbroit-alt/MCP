@@ -28,8 +28,17 @@ from cryptography.hazmat.primitives.asymmetric.mldsa import (MLDSA65PrivateKey, 
 CLOCK_SKEW_S = 60   # tolérance d'horloge entre machines
 HYB = "hyb1:"       # préfixe des clés/signatures hybrides Ed25519 + ML-DSA-65 (NIST niveau 3)
 HYB87 = "hyb2:"     # Ed25519 + ML-DSA-87 (NIST niveau 5, exigé par la NSA CNSA 2.0 pour la défense)
-_PQ = {HYB: (65, MLDSA65PrivateKey, MLDSA65PublicKey), HYB87: (87, MLDSA87PrivateKey, MLDSA87PublicKey)}
-_LEVEL_PREFIX = {65: HYB, 87: HYB87}
+CNSA = "cnsa2:"     # profil STRICT CNSA 2.0 : ML-DSA-87 SEUL (pas d'Ed25519) et SHA-384 pour ID, arguments et reçus
+_PQ = {HYB: (65, MLDSA65PrivateKey, MLDSA65PublicKey), HYB87: (87, MLDSA87PrivateKey, MLDSA87PublicKey),
+       CNSA: (87, MLDSA87PrivateKey, MLDSA87PublicKey)}
+_LEVEL_PREFIX = {65: HYB, 87: HYB87, "cnsa": CNSA}
+
+def is_cnsa_key(pub) -> bool:
+    return isinstance(pub, str) and pub.startswith(CNSA)
+
+def _hfn(pub=None):
+    """Fonction de hachage du protocole selon la clé du service : SHA-384 en profil CNSA, SHA-256 sinon."""
+    return hashlib.sha384 if is_cnsa_key(pub) else hashlib.sha256
 
 def _prefix(s):
     return next((p for p in _PQ if isinstance(s, str) and s.startswith(p)), None)
@@ -45,14 +54,22 @@ def b64(b: bytes) -> str:
 def unb64(s: str) -> bytes:
     return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
-def args_hash(args) -> str:
-    return hashlib.sha256(canon(args)).hexdigest()
+def args_hash(args, service_pub=None) -> str:
+    return _hfn(service_pub)(canon(args)).hexdigest()
 
 class Identity:
-    """pq=True (défaut) : paire Ed25519 + ML-DSA. level=65 (défaut, NIST niveau 3) ou 87 (niveau 5, CNSA 2.0).
+    """pq=True (défaut) : paire Ed25519 + ML-DSA. level=65 (défaut, NIST niveau 3) ou 87 (niveau 5).
+    level="cnsa" : profil strict CNSA 2.0, ML-DSA-87 SEUL (aucune clé Ed25519), identifiant SHA-384.
     pq=False : Ed25519 seul (ancien format v0.2)."""
     def __init__(self, sk: Ed25519PrivateKey = None, pq_sk=None, pq: bool = True, level: int = 65):
         if level not in _LEVEL_PREFIX: raise ZyonError("pq_level_unknown")
+        if level == "cnsa":
+            if sk is not None or not pq: raise ZyonError("cnsa_no_classical_key")
+            self._sk, self._prefix = None, CNSA
+            self._pq = pq_sk or MLDSA87PrivateKey.generate()
+            self.pub = CNSA + b64(self._pq.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw))
+            self.id = zyon_id(self.pub)
+            return
         if isinstance(pq_sk, MLDSA87PrivateKey): level = 87
         elif isinstance(pq_sk, MLDSA65PrivateKey): level = 65
         self._sk = sk or Ed25519PrivateKey.generate()
@@ -74,16 +91,20 @@ class Identity:
 
     def sign(self, obj) -> str:
         msg = canon(obj)
+        if self._prefix == CNSA: return CNSA + b64(self._pq.sign(msg))
         ed = b64(self._sk.sign(msg))
         return self._prefix + ed + "." + b64(self._pq.sign(msg)) if self._pq else ed
 
     def secret(self) -> str:
         raw = lambda k: b64(k.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw,
                                             serialization.NoEncryption()))
+        if self._prefix == CNSA: return CNSA + raw(self._pq)
         return self._prefix + raw(self._sk) + "." + raw(self._pq) if self._pq else raw(self._sk)
 
     @classmethod
     def from_secret(cls, data: str):
+        if data.startswith(CNSA):
+            return cls(pq_sk=MLDSA87PrivateKey.from_seed_bytes(unb64(data[len(CNSA):])), level="cnsa")
         p = _prefix(data)
         if p:
             ed, ml = data[len(p):].split(".")
@@ -94,7 +115,7 @@ class Identity:
         _write_private(path, self.secret())
 
     @classmethod
-    def load_or_create(cls, path, pq=True, level=65):
+    def load_or_create(cls, path, pq=True, level=65):   # level : 65, 87 ou "cnsa"
         if os.path.exists(path):
             with open(path) as f: return cls.from_secret(f.read().strip())
         i = cls(pq=pq, level=level); i.save(path); return i
@@ -131,12 +152,18 @@ def pq_level(pub: str) -> int:
 
 def zyon_id(pub: str) -> str:
     # l'ID engage la clé ENTIÈRE : retirer la moitié post-quantique change l'ID (anti-dégradation)
+    if is_cnsa_key(pub):                                     # CNSA 2.0 : SHA-384, préfixe distinct
+        return "zyon5:" + b64(hashlib.sha384(pub.encode()).digest())
     material = pub.encode() if is_pq_key(pub) else unb64(pub)
     return "zyon:" + b64(hashlib.sha256(material).digest())   # 256 bits : 2^128 même face à Grover
 
 def verify(pub: str, obj, sig: str) -> bool:
     try:
         msg = canon(obj)
+        if is_cnsa_key(pub):                                    # ML-DSA-87 seul
+            if not is_cnsa_key(sig): return False
+            MLDSA87PublicKey.from_public_bytes(unb64(pub[len(CNSA):])).verify(unb64(sig[len(CNSA):]), msg)
+            return True
         p = _prefix(pub)
         if p:
             if _prefix(sig) != p: return False                          # même famille et même niveau que la clé
@@ -272,8 +299,8 @@ class State:
 # ---------- service ----------
 GENESIS = "0" * 64
 
-def receipt_hash(rec) -> str:
-    return hashlib.sha256(canon(rec)).hexdigest()
+def receipt_hash(rec, service_pub=None) -> str:
+    return _hfn(service_pub)(canon(rec)).hexdigest()
 
 def verify_chain(service_pub: str, signed_receipts) -> bool:
     """Vérifie une suite CONTIGUË de reçus : signatures + numéros consécutifs + chaînage par hash."""
@@ -281,7 +308,7 @@ def verify_chain(service_pub: str, signed_receipts) -> bool:
     for item in signed_receipts:
         rec = item["receipt"]
         if not verify(service_pub, rec, item["sig"]): return False
-        if prev is not None and (rec["seq"] != prev["seq"] + 1 or rec["prev"] != receipt_hash(prev)): return False
+        if prev is not None and (rec["seq"] != prev["seq"] + 1 or rec["prev"] != receipt_hash(prev, service_pub)): return False
         if prev is None and rec["seq"] == 0 and rec["prev"] != GENESIS: return False
         prev = rec
     return True
@@ -291,7 +318,7 @@ def detect_equivocation(service_pub: str, a, b) -> bool:
     return (verify(service_pub, a["receipt"], a["sig"]) and verify(service_pub, b["receipt"], b["sig"])
             and a["receipt"]["service"] == b["receipt"]["service"]
             and a["receipt"]["seq"] == b["receipt"]["seq"]
-            and receipt_hash(a["receipt"]) != receipt_hash(b["receipt"]))
+            and receipt_hash(a["receipt"], service_pub) != receipt_hash(b["receipt"], service_pub))
 
 
 class ZyonService:
@@ -299,12 +326,13 @@ class ZyonService:
     "amount_field": nom du champ montant pour le plafond (défaut "amount" ; None = capacité sans montant)}}.
     trusted_users = IDs des humains autorisés à émettre des mandats. serve() démarre le serveur et renvoie son URL."""
     def __init__(self, name, capabilities, trusted_users, identity=None, state_path=None, require_pq=True,
-                 min_pq_level=65):
+                 min_pq_level=65, cnsa_strict=False):
         self.ident = identity or Identity()
         self.name, self.caps, self.trusted = name, capabilities, set(trusted_users)
         self.state = State(state_path)
         self.require_pq = require_pq                 # refuse toute signature classique seule (anti-dégradation)
-        self.min_pq_level = min_pq_level             # 87 = politique CNSA 2.0 (défense, sous-traitants fédéraux US)
+        self.min_pq_level = min_pq_level             # 87 = niveau de signature de CNSA 2.0
+        self.cnsa_strict = cnsa_strict               # True = TOUTES les clés en profil CNSA (ML-DSA-87 seul, SHA-384)
         self.log_path = state_path + ".log.jsonl" if state_path else None
         self.log, self.log_lock = [], threading.Lock()
         self.kel_path = state_path + ".kels.json" if state_path else None
@@ -317,7 +345,7 @@ class ZyonService:
     def _append_receipt(self, rec_body):
         with self.log_lock:                          # numéros uniques et chaînage, même en concurrence
             seq = len(self.log)
-            prev = receipt_hash(self.log[-1]["receipt"]) if self.log else GENESIS
+            prev = receipt_hash(self.log[-1]["receipt"], self.ident.pub) if self.log else GENESIS
             rec = {**rec_body, "seq": seq, "prev": prev}
             item = {"receipt": rec, "sig": self.ident.sign(rec)}
             self.log.append(item)
@@ -348,13 +376,14 @@ class ZyonService:
     def log_head(self):
         with self.log_lock:
             body = {"service": self.ident.id, "size": len(self.log),
-                    "head": receipt_hash(self.log[-1]["receipt"]) if self.log else GENESIS, "ts": time.time()}
+                    "head": receipt_hash(self.log[-1]["receipt"], self.ident.pub) if self.log else GENESIS, "ts": time.time()}
         return {"body": body, "sig": self.ident.sign(body)}
 
     def manifest(self):
         body = {"zyon": "0.3", "id": self.ident.id, "pub": self.ident.pub, "name": self.name,
-                "alg": f"ed25519+ml-dsa-{self.ident.pq_level}" if self.ident.is_pq else "ed25519", "require_pq": self.require_pq,
-                "min_pq_level": self.min_pq_level if self.require_pq else 0,
+                "alg": ("ml-dsa-87" if is_cnsa_key(self.ident.pub) else f"ed25519+ml-dsa-{self.ident.pq_level}") if self.ident.is_pq else "ed25519",
+                "hash": "sha384" if is_cnsa_key(self.ident.pub) else "sha256", "require_pq": self.require_pq,
+                "min_pq_level": self.min_pq_level if self.require_pq else 0, "cnsa_strict": self.cnsa_strict,
                 "capabilities": [{"name": n, "risk": c["risk"], "description": c["description"]}
                                  for n, c in self.caps.items()]}
         return {"body": body, "sig": self.ident.sign(body)}
@@ -368,6 +397,7 @@ class ZyonService:
         elif zyon_id(b["iss_pub"]) != b.get("iss"):                            raise ZyonError("issuer_id_mismatch")
         if self.require_pq and not is_pq_key(b["iss_pub"]):                     raise ZyonError("issuer_not_post_quantum")
         if self.require_pq and pq_level(b["iss_pub"]) < self.min_pq_level:       raise ZyonError("issuer_pq_level_too_low")
+        if self.cnsa_strict and not is_cnsa_key(b["iss_pub"]):                  raise ZyonError("issuer_not_cnsa")
         if b["iss"] not in self.trusted:                                       raise ZyonError("issuer_untrusted")
         if b.get("aud") != self.ident.id:                                      raise ZyonError("wrong_audience")
 
@@ -415,11 +445,12 @@ class ZyonService:
             if not agent_pub or zyon_id(agent_pub) != b["sub"]:    raise ZyonError("agent_not_mandate_holder")
             if self.require_pq and not is_pq_key(agent_pub):       raise ZyonError("agent_not_post_quantum")
             if self.require_pq and pq_level(agent_pub) < self.min_pq_level: raise ZyonError("agent_pq_level_too_low")
-            pop_body = {"nonce": b["nonce"], "capability": cap, "args_hash": args_hash(args)}
+            if self.cnsa_strict and not is_cnsa_key(agent_pub):     raise ZyonError("agent_not_cnsa")
+            pop_body = {"nonce": b["nonce"], "capability": cap, "args_hash": args_hash(args, self.ident.pub)}
             if not verify(agent_pub, pop_body, pop):               raise ZyonError("agent_bad_pop")
             self.state.consume(b["nonce"], b["exp"])
         result = c["fn"](**args)
-        return self._append_receipt({"service": self.ident.id, "capability": cap, "args_hash": args_hash(args),
+        return self._append_receipt({"service": self.ident.id, "capability": cap, "args_hash": args_hash(args, self.ident.pub),
                                      "result": result, "ts": time.time()})
 
     def serve(self, port=0, host="127.0.0.1"):
@@ -461,10 +492,10 @@ def _post(url, obj):
         raise ZyonError(json.load(e).get("error", "http_error"))
 
 class ZyonClient:
-    def __init__(self, identity=None, require_pq=True, min_pq_level=65):
+    def __init__(self, identity=None, require_pq=True, min_pq_level=65, cnsa_strict=False):
         self.ident = identity or Identity()
         self.require_pq, self.last_signed_receipt = require_pq, None
-        self.min_pq_level = min_pq_level
+        self.min_pq_level, self.cnsa_strict = min_pq_level, cnsa_strict
 
     def discover(self, base_url, expect_id=None):
         with urllib.request.urlopen(base_url + "/.well-known/zyon.json", timeout=5) as r:
@@ -473,6 +504,7 @@ class ZyonClient:
         if not verify(b["pub"], b, m["sig"]):  raise ZyonError("manifest_bad_signature")
         if self.require_pq and not is_pq_key(b["pub"]): raise ZyonError("service_not_post_quantum")
         if self.require_pq and pq_level(b["pub"]) < self.min_pq_level: raise ZyonError("service_pq_level_too_low")
+        if self.cnsa_strict and not is_cnsa_key(b["pub"]): raise ZyonError("service_not_cnsa")
         if zyon_id(b["pub"]) != b["id"]:       raise ZyonError("manifest_id_mismatch")
         if expect_id and b["id"] != expect_id: raise ZyonError("service_id_unexpected")  # anti-usurpation
         return b
@@ -484,11 +516,11 @@ class ZyonClient:
         if mandate:
             req["agent_pub"] = self.ident.pub
             req["pop"] = self.ident.sign({"nonce": mandate["body"]["nonce"], "capability": capability,
-                                          "args_hash": args_hash(args)})
+                                          "args_hash": args_hash(args, manifest["pub"])})
         out = _post(base_url + "/zyon/call", req)
         rec = out["receipt"]
         if not verify(manifest["pub"], rec, out["sig"]):  raise ZyonError("receipt_bad_signature")
-        if rec["args_hash"] != args_hash(args):           raise ZyonError("receipt_args_mismatch")
+        if rec["args_hash"] != args_hash(args, manifest["pub"]): raise ZyonError("receipt_args_mismatch")
         if rec["service"] != manifest["id"]:              raise ZyonError("receipt_wrong_service")
         self.last_signed_receipt = out                    # gardé pour l'audit (verify_chain / detect_equivocation)
         return rec
