@@ -67,6 +67,14 @@ check("adversarial : journal présenté avec une autre clé de teneur -> refus",
 check("troncature de la fin détectable via la tête signée", verify_ledger(E[:2], teneur.pub) and h["head"]["size"] != len(E[:2]))
 with open(path, "a") as f: f.write(json.dumps(E2[1]) + "\n")
 check("adversarial : fichier du journal falsifié -> rechargement refusé", raises(lambda: AttestationLedger(teneur, path), "ledger_corrupted"))
+# journal en ajout seul : le fichier grandit d'une ligne, il n'est pas réécrit
+d2 = tempfile.mkdtemp(); p2 = os.path.join(d2, "j.jsonl"); J = AttestationLedger(teneur, p2)
+J.append(attest(tiers, cart, "cart_mandate")); avant = open(p2).read()
+J.append(attest(tiers, pay, "payment_mandate"))
+check("journal : ajout en fin de fichier (début du fichier inchangé)", open(p2).read().startswith(avant) and len(AttestationLedger(teneur, p2).entries) == 2)
+if os.name != "nt": check("journal : fichier toujours privé (600) après ajouts", oct(os.stat(p2).st_mode & 0o777) == "0o600")
+with open(p2, "a") as f: f.write('{"entry": {"seq": 2, "pre')
+check("adversarial : dernière ligne coupée (panne) -> refus explicite, pas de plantage", raises(lambda: AttestationLedger(teneur, p2), "ledger_corrupted"))
 fausse = json.loads(json.dumps(a)); fausse["sig"] = a["sig"][:-4] + "AAAA"
 check("adversarial : attestation invalide refusée à l'entrée du journal", raises(lambda: AttestationLedger(teneur).append(fausse), "attestation_invalid"))
 

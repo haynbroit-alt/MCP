@@ -30,3 +30,16 @@ Chaque entrée suit la même forme : hypothèse → expérience la moins chère 
 | Signatures à hash seul (SLH-DSA / LMS) | ajouter une troisième famille, celle préférée par la NSA (CNSA 2.0), pour les têtes du journal | mesurer taille et temps avec la bibliothèque `cryptography` si disponible | 30 % |
 | Preuves à divulgation nulle | prouver « montant ≤ plafond » sans révéler le montant au journal | prototype avec un engagement de Pedersen et une preuve d'intervalle | 10 % |
 | Journal d'appels MCP | un serveur MCP dépose l'empreinte de chaque appel d'outil sensible | adaptateur de 50 lignes sur `zyon_mcp` | 40 % |
+
+## EXP-03 — Revue exigeante : Zyon tient-il hors du laboratoire ? (6 décembre 2026)
+Mesures sur la machine de test (Linux, Python 3.12). PROUVÉ = mesuré ou testé ici.
+| Constat | Preuve | Gravité | Statut |
+|---|---|---|---|
+| Le journal AP2 réécrivait tout le fichier à chaque ajout : 41 ms et 11,8 Mo réécrits à la 1000ᵉ entrée, donc environ 1,2 Go par ajout à 100 000 entrées | mesuré | élevée | **corrigé** : ajout en fin de fichier, 2 ms constants |
+| Écriture des clés, du portefeuille et du journal non atomique : une coupure pouvait laisser un fichier tronqué | lecture du code | élevée | **corrigé** : fichier temporaire protégé, `fsync`, puis remplacement ; dernière ligne coupée = refus explicite |
+| L'heure d'une attestation est déclarée par l'attesteur lui-même : la promesse « prouve QUAND » repose sur sa bonne foi | lecture du code | **élevée, non corrigée** | ancrer chaque tête dans un journal cosigné par des témoins (`zyon_transparence`) ou un horodatage qualifié eIDAS |
+| Une attestation pèse environ 11,8 Ko (deux signatures hybrides) ; un mandat 7,5 Ko | mesuré | moyenne | accepté : coût du post-quantique ; à comparer à SLH-DSA/LMS |
+| `zyon_transparence` garde tout en mémoire, sans fichier | lecture du code | moyenne | expérimental assumé |
+| Pas de TLS, pas d'audit externe, un seul mainteneur | constat | élevée pour un usage réel | à traiter avant tout client |
+| Adoption : 0 étoile, 0 fork, 0 utilisateur connu | API GitHub | **la plus grave** | seule réponse : des conversations avec de vrais acteurs |
+| Signature hybride : environ 1 ms ; preuve d'inclusion sur 20 000 entrées : 10 ms | mesuré | — | suffisant pour un pilote |
