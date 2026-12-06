@@ -5,13 +5,18 @@ from zyon import *
 PASS = FAIL = 0
 
 def private_ok(path):
-    """Le fichier n'est lisible que par son propriétaire : mode 600 (POSIX) ou ACL sans héritage ni groupe large (Windows)."""
-    import os, subprocess, getpass
+    """Le fichier n'est lisible que par son propriétaire : mode 600 (POSIX) ; sous Windows, chaque entrée
+    d'accès (ACE) doit désigner l'utilisateur courant et aucune ne doit être héritée « (I) »."""
+    import os, subprocess, getpass, re
     if os.name != "nt":
         return oct(os.stat(path).st_mode & 0o777) == "0o600"
     out = subprocess.run(["icacls", path], capture_output=True, text=True).stdout
-    larges = ("Everyone", "BUILTIN\\Users", "Authenticated Users", "(I)")
-    return getpass.getuser().lower() in out.lower() and not any(x in out for x in larges)
+    aces = re.findall(r"([^\s:]+\\?[^\s:]*):\(", out.replace(path, "", 1))
+    me = getpass.getuser().lower()
+    ok = bool(aces) and all(a.lower().split("\\")[-1] == me for a in aces) and "(I)" not in out
+    if not ok: print("   icacls:", out.strip().replace("\n", " | "))
+    return ok
+
 def check(name, cond):
     global PASS, FAIL
     PASS += cond; FAIL += (not cond)
