@@ -68,3 +68,13 @@ Mesures sur la machine de test (Linux, Python 3.12). PROUVÉ = mesuré ou testé
 - **Limites (PROUVÉ).** Le journal d'attestations AP2 et le journal de transparence restent en SHA-256 et en hybride : ils ne font pas partie du profil strict. L'identité rotative (pré-rotation) n'a pas de variante CNSA.
 - **Statut.** Aligné sur les algorithmes de CNSA 2.0. NON évalué, NON certifié (pas de CMVP/FIPS 140-3 de la bibliothèque utilisée dans ce contexte, pas d'homologation). Ne jamais écrire « conforme ».
 
+
+## EXP-07 — Validation FIPS 140-3 de ML-DSA (6 décembre 2026)
+- **Question.** Une bibliothèque ML-DSA validée FIPS 140-3 existe-t-elle, et Zyon l'utilise-t-il ?
+- **Modules validés trouvés (PROUVÉ, pages NIST CMVP lues).** Tous FIPS 140-3, niveau 1, actifs, ML-DSA KeyGen/SigGen/SigVer dans la liste approuvée :
+  - #5586 OpenSSL FIPS Provider (OpenSSL Corporation), validé le 13/11/2026, fin 12/11/2031. SHA2-384 aussi approuvé.
+  - #5595 AWS-LC 4 Cryptographic Module, fin 18/11/2031.
+  - #5523 Chainguard FIPS Provider for OpenSSL, fin 14/09/2031.
+- **Non confirmé (INCONNU).** Les pages CMVP ne nomment pas les jeux de paramètres : ML-DSA-87 n'y est pas écrit noir sur blanc (à lire dans le certificat d'algorithme CAVP associé).
+- **Zyon aujourd'hui (PROUVÉ, mesuré).** `cryptography` 50.0.1 avec son OpenSSL 4.0.2 embarqué : ce n'est PAS un module validé. Le profil CNSA strict tourne donc hors périmètre FIPS.
+- **Chemin (HYPOTHÈSE, à tester).** Construire `cryptography` contre un OpenSSL système qui charge le fournisseur FIPS 3.5.9 (#5586) en mode approuvé, puis vérifier que ML-DSA-87 et SHA-384 passent par ce fournisseur. Alternative : une image Chainguard avec le fournisseur #5523.
