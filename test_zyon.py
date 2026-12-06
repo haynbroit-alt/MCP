@@ -114,6 +114,66 @@ check("fichier de clé privée en mode 600", oct(os.stat(skey).st_mode & 0o777) 
 check("requête JSON invalide -> 400 propre", raises(lambda: zyon._post(url + "/zyon/call", ["pas", "un", "dict"]), "bad_request"))
 check("gateway refuse file://", raises(lambda: gateway_fetch("file:///etc/passwd"), "gateway_bad_scheme"))
 
+# --- v0.3 : post-quantique hybride (Ed25519 + ML-DSA-65)
+check("manifeste annonce ed25519+ml-dsa-65", mf["alg"] == "ed25519+ml-dsa-65" and is_pq_key(mf["pub"]))
+ed_sig, ml_sig = human.sign({"a": 1})[len(HYB):].split(".")
+check("taille signature ML-DSA-65 = 3309 octets (FIPS 204)", len(unb64(ml_sig)) == 3309)
+legacy_human = Identity(pq=False)
+shop.trusted.add(legacy_human.id)
+m13 = make_mandate(legacy_human, agent.ident.id, shop.ident.id, ["buy"], 50.0, 60)
+check("dégradation : mandat signé en classique seul refusé", raises(lambda: agent.call(url, mf, "buy", {"item": "casque", "amount": 1.0}, m13), "mandate_issuer_not_post_quantum"))
+legacy_agent = ZyonClient(Identity(pq=False))
+m14 = make_mandate(human, legacy_agent.ident.id, shop.ident.id, ["buy"], 50.0, 60)
+check("dégradation : agent sans clé post-quantique refusé", raises(lambda: legacy_agent.call(url, mf, "buy", {"item": "casque", "amount": 1.0}, m14), "agent_not_post_quantum"))
+def forge(transform):
+    m = make_mandate(human, agent.ident.id, shop.ident.id, ["buy"], 50.0, 60)
+    m["sig"] = transform(m["sig"]); return m
+ed_only = forge(lambda s: s[len(HYB):].split(".")[0])
+check("signature amputée de sa moitié ML-DSA refusée", raises(lambda: agent.call(url, mf, "buy", {"item": "casque", "amount": 1.0}, ed_only), "mandate_bad_signature"))
+other = Identity()
+bad_ml = forge(lambda s: s.split(".")[0] + "." + other.sign({"x": 1}).split(".")[1])
+check("Ed25519 valide + ML-DSA faux refusé (casser l'un ne suffit pas)", raises(lambda: agent.call(url, mf, "buy", {"item": "casque", "amount": 1.0}, bad_ml), "mandate_bad_signature"))
+bad_ed = forge(lambda s: HYB + other.sign({"x": 1})[len(HYB):].split(".")[0] + "." + s.split(".")[1])
+check("ML-DSA valide + Ed25519 faux refusé", raises(lambda: agent.call(url, mf, "buy", {"item": "casque", "amount": 1.0}, bad_ed), "mandate_bad_signature"))
+# un attaquant garde l'Ed25519 de l'humain mais y colle SA moitié ML-DSA : l'ID ne correspond plus
+m15 = make_mandate(human, agent.ident.id, shop.ident.id, ["buy"], 50.0, 60)
+frank = HYB + human.pub[len(HYB):].split(".")[0] + "." + other.pub.split(".")[1]
+m15["body"]["iss_pub"] = frank
+check("clé hybride bricolée (moitié ML-DSA substituée) refusée", raises(lambda: agent.call(url, mf, "buy", {"item": "casque", "amount": 1.0}, m15), "mandate_bad_signature"))
+legacy_shop = ZyonService("Vieille boutique", shop.caps, [human.id], Identity(pq=False), require_pq=False); lu = legacy_shop.serve()
+check("le client refuse un service non post-quantique", raises(lambda: agent.discover(lu), "service_not_post_quantum"))
+check("compatibilité v0.2 si on l'autorise explicitement", ZyonClient(require_pq=False).discover(lu)["alg"] == "ed25519")
+import tempfile as _tf, os as _os
+kp = _os.path.join(_tf.mkdtemp(), "old.key"); Identity(pq=False).save(kp)
+check("ancienne clé v0.2 (Ed25519 seul) relue correctement", not Identity.load_or_create(kp).is_pq)
+
+# --- v0.3 : journal de reçus chaîné (preuves d'exécution)
+chain = []
+for q in ("cas", "cl", "x"):
+    agent.call(url, mf, "search", {"query": q}); chain.append(agent.last_signed_receipt)
+check("3 reçus consécutifs forment une chaîne valide", verify_chain(mf["pub"], chain))
+check("reçu supprimé au milieu détecté", not verify_chain(mf["pub"], [chain[0], chain[2]]))
+altered = json.loads(json.dumps(chain)); altered[1]["receipt"]["result"] = ["falsifié"]
+check("reçu réécrit détecté", not verify_chain(mf["pub"], altered))
+head = agent.log_head(url, mf)
+check("tête du journal signée = dernier reçu", head["head"] == receipt_hash(chain[-1]["receipt"]) and head["size"] == chain[-1]["receipt"]["seq"] + 1)
+fork_rec = {**chain[-1]["receipt"], "result": ["autre version"]}
+fork = {"receipt": fork_rec, "sig": shop.ident.sign(fork_rec)}   # le service signe deux versions du même numéro
+check("double version (équivocation) prouvée", detect_equivocation(mf["pub"], chain[-1], fork))
+check("pas de fausse alerte sur un même reçu", not detect_equivocation(mf["pub"], chain[-1], chain[-1]))
+import threading as _th
+before = len(shop.log)
+ts = [_th.Thread(target=lambda: agent.call(url, mf, "search", {"query": "cas"})) for _ in range(20)]
+[t.start() for t in ts]; [t.join() for t in ts]
+check("20 appels simultanés : numéros uniques et chaîne intacte", len(shop.log) == before + 20 and verify_chain(mf["pub"], shop.log))
+d3 = _tf.mkdtemp(); k3, st3 = _os.path.join(d3, "s.key"), _os.path.join(d3, "st.json")
+s3 = ZyonService("B", shop.caps, [human.id], Identity.load_or_create(k3), st3); u3 = s3.serve(); mf3 = agent.discover(u3)
+agent.call(u3, mf3, "search", {"query": "cas"}); r_a = agent.last_signed_receipt
+s3.httpd.shutdown(); s3.httpd.server_close()
+s4 = ZyonService("B", shop.caps, [human.id], Identity.load_or_create(k3), st3); u4 = s4.serve(); mf4 = agent.discover(u4, expect_id=mf3["id"])
+agent.call(u4, mf4, "search", {"query": "cas"}); r_b = agent.last_signed_receipt
+check("après redémarrage : la chaîne continue sans trou", verify_chain(mf4["pub"], [r_a, r_b]))
+
 # --- GATEWAY (site HTTP classique, aucun support Zyon)
 class Legacy(BaseHTTPRequestHandler):
     def log_message(self, *a): pass

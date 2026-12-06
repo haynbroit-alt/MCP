@@ -1,2 +1,2 @@
-cryptography>=42
+cryptography>=50
 mcp>=2
