@@ -37,9 +37,15 @@ Mesures sur la machine de test (Linux, Python 3.12). PROUVÉ = mesuré ou testé
 |---|---|---|---|
 | Le journal AP2 réécrivait tout le fichier à chaque ajout : 41 ms et 11,8 Mo réécrits à la 1000ᵉ entrée, donc environ 1,2 Go par ajout à 100 000 entrées | mesuré | élevée | **corrigé** : ajout en fin de fichier, 2 ms constants |
 | Écriture des clés, du portefeuille et du journal non atomique : une coupure pouvait laisser un fichier tronqué | lecture du code | élevée | **corrigé** : fichier temporaire protégé, `fsync`, puis remplacement ; dernière ligne coupée = refus explicite |
-| L'heure d'une attestation est déclarée par l'attesteur lui-même : la promesse « prouve QUAND » repose sur sa bonne foi | lecture du code | **élevée, non corrigée** | ancrer chaque tête dans un journal cosigné par des témoins (`zyon_transparence`) ou un horodatage qualifié eIDAS |
+| L'heure d'une attestation est déclarée par l'attesteur lui-même : la promesse « prouve QUAND » repose sur sa bonne foi | lecture du code | élevée | **corrigé (expérimental)** : `proven_attestation_time` ne fait confiance qu'à k témoins distincts ; reste à faire : témoins réels et horodatage qualifié eIDAS |
 | Une attestation pèse environ 11,8 Ko (deux signatures hybrides) ; un mandat 7,5 Ko | mesuré | moyenne | accepté : coût du post-quantique ; à comparer à SLH-DSA/LMS |
 | `zyon_transparence` garde tout en mémoire, sans fichier | lecture du code | moyenne | expérimental assumé |
 | Pas de TLS, pas d'audit externe, un seul mainteneur | constat | élevée pour un usage réel | à traiter avant tout client |
 | Adoption : 0 étoile, 0 fork, 0 utilisateur connu | API GitHub | **la plus grave** | seule réponse : des conversations avec de vrais acteurs |
 | Signature hybride : environ 1 ms ; preuve d'inclusion sur 20 000 entrées : 10 ms | mesuré | — | suffisant pour un pilote |
+
+## EXP-04 — Horodatage prouvé par des témoins (6 décembre 2026)
+- **Hypothèse.** On peut prouver qu'une attestation existait « au plus tard à l'heure T » sans croire l'attesteur ni le teneur du journal, si k témoins indépendants cosignent une tête de journal qui la contient.
+- **Expérience.** `test_horodatage.py` : attesteur qui antidate de 10 ans, faussaire de 2035 qui veut se dater de 2026, témoin menteur, témoin compté deux fois, témoin inconnu, cosignature d'une autre tête ou modifiée.
+- **Résultat (PROUVÉ en laboratoire).** 13 tests, 0 échec. L'heure prouvée est la k-ième plus petite heure de témoin : jusqu'à k-1 témoins menteurs ne peuvent pas la faire reculer.
+- **Limite.** On prouve « au plus tard », pas « au plus tôt » (il faudrait une source d'aléa publique datée, type balise drand). Pour « harvest now, forge later », c'est la bonne borne : le faussaire veut antidater, pas postdater. La valeur juridique dépend de qui sont les témoins : une banque ou un prestataire qualifié eIDAS vaut plus qu'un serveur anonyme.
