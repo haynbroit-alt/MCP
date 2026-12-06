@@ -14,7 +14,7 @@ description: Revue de sécurité ciblée du protocole Zyon et checklist des inva
 7. Clés privées et portefeuille : fichiers en mode 600, jamais commités (`.gitignore`).
 8. Post-quantique : une clé `hyb1:` exige une signature `hyb1:` dont **les deux** moitiés (Ed25519 et ML-DSA-65) vérifient. Jamais de « l'une ou l'autre ».
 9. Anti-dégradation : `require_pq=True` par défaut côté service et client ; ne jamais le désactiver par défaut.
-10. L'ID se calcule sur la clé hybride entière : toute substitution d'une moitié change l'ID.
+10. L'ID se calcule sur la clé hybride entière (SHA-256 complet, 256 bits, jamais tronqué : voir EXP-01) : toute substitution d'une moitié change l'ID.
 11. Journal : chaque reçu porte `seq` et `prev` (hash du reçu précédent), créés sous verrou. Ne jamais réécrire ni supprimer une ligne du journal.
 12. Identité rotative : une rotation n'est valide que si la nouvelle clé a pour hash l'engagement `n` précédent ET signe l'événement. Un journal de clés ne peut que s'allonger ; toute divergence est conservée comme preuve (`duplicity`).
 

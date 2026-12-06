@@ -12,7 +12,7 @@ OAuth répond « cette appli a accès à ton compte ». Zyon répond « cet agen
 ## Ce que fait le prototype (ZYON Q, v0.4)
 | Brique | Rôle |
 |---|---|
-| Zyon ID | identité = hash de la clé publique **hybride Ed25519 + ML-DSA-65** (post-quantique, FIPS 204), aucun domaine ni CA requis |
+| Zyon ID | identité = hash SHA-256 complet (256 bits) de la clé publique **hybride Ed25519 + ML-DSA-65** (post-quantique, FIPS 204), aucun domaine ni CA requis |
 | Post-quantique | toute signature est hybride : un faussaire doit casser les deux algorithmes ; le classique seul est refusé par défaut |
 | Identité rotative | `zyonr:` : l'ID ne change jamais ; pré-rotation par hash ; migration classique vers post-quantique sans changer d'identité |
 | Manifeste | `/.well-known/zyon.json` signé, liste les capacités (`read` / `write`) |
@@ -26,7 +26,7 @@ OAuth répond « cette appli a accès à ton compte ». Zyon répond « cet agen
 
 ## Démarrage (Python 3.10+, `pip install -r requirements.txt`, `cryptography` ≥ 50 pour ML-DSA)
 ```bash
-python3 test_zyon.py      # 65 tests du cœur (attaques comprises)
+python3 test_zyon.py      # 68 tests du cœur (attaques comprises)
 python3 test_mcp.py       # 14 tests de bout en bout, 4 processus séparés
 ```
 Démo manuelle :
@@ -51,6 +51,9 @@ rejeu · achat sans mandat · mandat inventé par le LLM · plafond dépassé ·
 - Post-quantique : un mandat passe de 400 o à environ 7,4 Ko. Pas encore de rotation des clés. Le journal prouve la cohérence du service, pas l'exécution dans le monde réel. Voir [`docs/RECHERCHE_QUANTIQUE.md`](docs/RECHERCHE_QUANTIQUE.md).
 
 ---
+
+## Journal du labo
+Hypothèses testées par des expériences reproductibles : [`docs/LABO_JOURNAL.md`](docs/LABO_JOURNAL.md) (scripts dans `experiences/`).
 
 ## Concurrence
 Les mandats signés existent déjà (Google AP2, jetons de capacité libres, brouillons IETF). Zyon se positionne en couche post-quantique et de preuve compatible avec eux : voir [`docs/CONCURRENCE.md`](docs/CONCURRENCE.md).
