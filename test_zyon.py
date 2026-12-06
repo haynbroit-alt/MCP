@@ -53,7 +53,7 @@ check("achat avec mandat -> reçu signé vérifié", rec["result"]["charged"] ==
 
 # --- ADVERSARIAL
 check("rejeu du même mandat refusé", raises(lambda: agent.call(url, mf, "buy", {"item": "casque", "amount": 1.0}, m), "mandate_replayed"))
-check("achat sans mandat refusé", raises(lambda: agent.call(url, mf, "buy", {"item": "casque", "amount": 1.0}), "mandate_bad_signature"))
+check("achat sans mandat refusé", raises(lambda: agent.call(url, mf, "buy", {"item": "casque", "amount": 1.0}), "mandate_missing"))
 m2 = make_mandate(human, agent.ident.id, shop.ident.id, ["buy"], 50.0, 60)
 check("montant > plafond refusé", raises(lambda: agent.call(url, mf, "buy", {"item": "casque", "amount": 500.0}, m2), "mandate_amount_exceeded"))
 m3 = make_mandate(human, agent.ident.id, shop.ident.id, ["search"], 50.0, 60)
@@ -110,6 +110,14 @@ for nom, v in (("NaN", float("nan")), ("infini", float("inf")), ("négatif", -5)
 check("montant valide via le champ déclaré (price) accepté", call2("payer", {"dest": "x", "price": 9.5})["result"] == {"paid": 9.5})
 mp = make_mandate(human, agent.ident.id, svc2.ident.id, ["effacer"], 0.0, 60)
 check("capacité déclarée sans montant (amount_field None) acceptée", call2("effacer", {"id": "7"})["result"] == {"deleted": "7"})
+check("appel write sans mandat -> mandate_missing (message clair, pas 'signature')", raises(lambda: agent.call(u2_, mf2_, "effacer", {"id": "8"}), "mandate_missing"))
+# bénéficiaire verrouillé par l'humain (bind)
+mp = make_mandate(human, agent.ident.id, svc2.ident.id, ["payer"], 10.0, 60, bind={"dest": "FR76-FOURNISSEUR"})
+check("adversarial : bind -> autre bénéficiaire refusé", raises(lambda: call2("payer", {"dest": "FR76-PIRATE", "price": 5}), "mandate_bind_mismatch"))
+check("... et le mandat n'est PAS brûlé par ce refus", call2("payer", {"dest": "FR76-FOURNISSEUR", "price": 5})["result"] == {"paid": 5})
+mp = make_mandate(human, agent.ident.id, svc2.ident.id, ["payer"], 10.0, 60, bind={"dest": "FR76-FOURNISSEUR"})
+mp["body"]["bind"] = {"dest": "FR76-PIRATE"}
+check("adversarial : bind modifié après signature -> signature invalide", raises(lambda: call2("payer", {"dest": "FR76-PIRATE", "price": 5}), "mandate_bad_signature"))
 
 # --- v0.2 : mandat lié à la clé de l'agent
 voleur = ZyonClient()
@@ -309,6 +317,16 @@ lg = ThreadingHTTPServer(("127.0.0.1", 0), Legacy); threading.Thread(target=lg.s
 doc = gateway_fetch(f"http://127.0.0.1:{lg.server_address[1]}/")
 check("gateway: page HTTP -> doc structuré, marqué non vérifié",
       doc["title"] == "Vieux site" and doc["text"] == "Bonjour suite" and doc["links"] == ["/p2"] and doc["verified"] is False)
+
+# --- aide en ligne : ne crée aucune clé (piège signalé par un testeur)
+import subprocess, sys, os, tempfile
+import zyon as _z
+hd = tempfile.mkdtemp(); env = dict(os.environ, PYTHONPATH=os.path.dirname(os.path.abspath(_z.__file__)))
+aides = [subprocess.run([sys.executable, "-m", mod, "--help"], cwd=hd, env=env, capture_output=True, text=True, timeout=60)
+         for mod in ("zyon_wallet", "zyon_mcp")]
+check("« --help » affiche l'aide et ne crée aucun fichier de clé",
+      all(p.returncode == 0 for p in aides) and "zyon-wallet issue" in aides[0].stdout
+      and "zyon-mcp" in aides[1].stdout and os.listdir(hd) == [])
 
 # --- PERFORMANCE
 t = time.time()

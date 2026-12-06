@@ -190,12 +190,19 @@ class RotatingIdentity:
 
 
 # ---------- mandat (humain -> clé d'agent) ----------
-def make_mandate(user: Identity, agent_id: str, service_id: str, scope, max_amount: float, ttl_s: int):
+def make_mandate(user: Identity, agent_id: str, service_id: str, scope, max_amount: float, ttl_s: int,
+                 bind: dict | None = None):
     """Mandat signé par l'humain `user` : l'agent `agent_id` peut appeler UNE fois, chez `service_id`,
-    une capacité de la liste `scope` (noms de capacités), pour un montant <= `max_amount`, pendant `ttl_s` secondes."""
+    une capacité de la liste `scope` (noms de capacités), pour un montant <= `max_amount`, pendant `ttl_s` secondes.
+    Le plafond vaut pour CE paiement unique, pas pour un budget cumulé.
+    `bind` (optionnel) verrouille des arguments exacts, ex. {"iban": "FR76...", "invoice": "F-42"} :
+    l'agent ne peut alors payer que ce bénéficiaire / cette facture."""
     body = {"v": 2, "iss": user.id, "iss_pub": user.pub, "sub": agent_id, "aud": service_id,
             "scope": sorted(scope), "max_amount": float(max_amount),
             "iat": time.time(), "exp": time.time() + ttl_s, "nonce": secrets.token_urlsafe(16)}
+    if bind:
+        if not isinstance(bind, dict): raise ZyonError("bind_invalid")
+        body["bind"] = dict(bind)
     return {"body": body, "sig": user.sign(body)}
 
 def make_revocation(user: Identity, service_id: str, nonce: str):
@@ -346,7 +353,9 @@ class ZyonService:
         try: inspect.signature(c["fn"]).bind(**args)
         except TypeError: raise ZyonError("bad_args")
         if c["risk"] == "write":                                   # lecture libre, écriture sous mandat
-            m = req.get("mandate") or {}; b = m.get("body") or {}
+            m = req.get("mandate")
+            if not m: raise ZyonError("mandate_missing")            # oubli, pas attaque : message distinct
+            b = (m.get("body") or {}) if isinstance(m, dict) else {}
             try: self._check_issuer(b, m.get("sig", ""))
             except ZyonError as e: raise ZyonError("mandate_" + str(e))
             now = time.time()
@@ -361,6 +370,12 @@ class ZyonService:
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
                     raise ZyonError("amount_invalid")              # NaN, infini, négatif, texte, booléen
                 if v > b["max_amount"]:                            raise ZyonError("mandate_amount_exceeded")
+            # arguments verrouillés par l'humain (bénéficiaire, facture...) : égalité exacte exigée
+            bind = b.get("bind", {})
+            if not isinstance(bind, dict):                         raise ZyonError("mandate_bind_invalid")
+            for k, want in bind.items():
+                if k not in args or args[k] != want or type(args[k]) is not type(want):
+                    raise ZyonError("mandate_bind_mismatch")
             # preuve de possession : l'appelant détient la clé nommée dans le mandat (sub)
             pop, agent_pub = req.get("pop", ""), req.get("agent_pub", "")
             if not agent_pub or zyon_id(agent_pub) != b["sub"]:    raise ZyonError("agent_not_mandate_holder")

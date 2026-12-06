@@ -1,6 +1,11 @@
 """Portefeuille de l'HUMAIN (jamais exposé au LLM).
   zyon-wallet id                                   -> ton Zyon ID (à donner au service)
-  zyon-wallet issue URL AGENT_ID buy 50 3600 m1    -> délivre le mandat m1 (50 €, 1 h)
+  zyon-wallet issue URL AGENT_ID CAPACITES PLAFOND DUREE_S NOM [champ=valeur ...]
+      ex. zyon-wallet issue http://127.0.0.1:8000 zyon:abc buy 50 3600 m1
+      -> mandat m1 : l'agent zyon:abc peut appeler UNE fois la capacité « buy »
+         (plusieurs : buy,refund), pour 50 maximum, pendant 3600 s.
+      ex. ... pay_invoice 100 3600 f42 dest=FR7612345 invoice=F-42
+      -> en plus, l'agent ne peut payer QUE ce bénéficiaire et cette facture.
   zyon-wallet list
   zyon-wallet revoke URL m1                        -> annule m1 chez le service
 """
@@ -17,17 +22,21 @@ def save(w):
     _write_private(WALLET, json.dumps(w, indent=1))   # mode 600 (POSIX) ou ACL propriétaire seul (Windows)
 
 def main(a):
+    if not a or a[0] in ("-h", "--help", "help"):
+        print(__doc__); return 0 if a else 1            # l'aide ne crée aucune clé
     me = Identity.load_or_create(KEY)
     if a[:1] == ["id"]:
         print(me.id)
-    elif a[:1] == ["issue"] and len(a) == 7:
-        url, agent_id, scope, max_amount, ttl, mid = a[1:]
+    elif a[:1] == ["issue"] and len(a) >= 7 and all("=" in x for x in a[7:]):
+        url, agent_id, scope, max_amount, ttl, mid = a[1:7]
+        bind = dict(x.split("=", 1) for x in a[7:]) or None
         svc = ZyonClient().discover(url)
-        w = load(); w[mid] = make_mandate(me, agent_id, svc["id"], scope.split(","), float(max_amount), int(ttl)); save(w)
-        print(f"mandat {mid} : {scope} <= {max_amount} € pour {agent_id} chez {svc['name']} ({svc['id']})")
+        w = load(); w[mid] = make_mandate(me, agent_id, svc["id"], scope.split(","), float(max_amount), int(ttl), bind); save(w)
+        lock = f", verrouillé sur {bind}" if bind else ""
+        print(f"mandat {mid} : {scope} <= {max_amount} (un seul appel) pour {agent_id} chez {svc['name']} ({svc['id']}){lock}")
     elif a[:1] == ["list"]:
         for mid, m in load().items():
-            b = m["body"]; print(mid, b["scope"], b["max_amount"], "€ ->", b["sub"])
+            b = m["body"]; print(mid, b["scope"], "<=", b["max_amount"], "->", b["sub"], b.get("bind", ""))
     elif a[:1] == ["revoke"] and len(a) == 3:
         w = load(); m = w[a[2]]
         print(revoke(a[1], me, m["body"]["aud"], m["body"]["nonce"]))
