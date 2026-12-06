@@ -151,6 +151,8 @@ Agent qui agit hors de Zyon (bot de trading, publication automatique) : `zyon_ga
 
 Anonymat de l'agent : `zyon_anonyme.PseudonymousAgent` donne aussi à l'agent un ID différent chez chaque service. Avec les pseudonymes humains et une laisse dérivée par service, deux services ne partagent plus aucun identifiant.
 
+**Page Battement** (`tools/battement.html`) : une page pour téléphone qui crée une laisse et calcule le battement du jour dans le navigateur (SHA-384, même chaîne que `zyon.pulse`). Le secret ne quitte pas l'appareil.
+
 ## Expérimental : un pseudonyme par service
 
 Un seul secret maître (32 octets, jamais montré) donne à l'humain une identité **différente chez chaque service**. Les services ne peuvent plus recouper ses achats en comparant les ID. Rien à stocker par service, et le protocole ne change pas.
