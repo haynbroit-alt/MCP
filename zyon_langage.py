@@ -17,6 +17,8 @@ Règles (volontairement strictes : un mandat est un engagement, pas un script) :
   - `agent`, `service`, `autorise`, `plafond`, `duree` : obligatoires, UNE seule fois chacun ;
   - `plafond` : nombre >= 0, fini (pas de NaN, d'infini, de booléen) ; il vaut pour CE paiement unique ;
   - `duree` : entier + unité s, m, h ou j (ex. 90s, 15m, 2h, 7j), de 1 s à 30 jours ;
+  - `laisse N x PERIODE` (optionnel) : l'agent n'agit que s'il présente le battement de la période en cours,
+    que seul l'humain peut produire ; sans battement, le mandat meurt seul (voir zyon.new_leash) ;
   - `verrou champ = valeur` : valeur au format JSON (texte entre guillemets, nombre, true/false) ;
     le TYPE compte : "42" (texte) et 42 (nombre) sont deux verrous différents ;
   - tout mot inconnu, doublon, caractère de contrôle ou lettre non ASCII dans un mot-clé = refus.
@@ -29,7 +31,7 @@ from zyon import ZyonError, make_mandate, verify, zyon_id
 
 MAX_TTL_S = 30 * 86400
 _UNITS = {"s": 1, "m": 60, "h": 3600, "j": 86400}
-_KEYWORDS = ("agent", "service", "autorise", "plafond", "duree", "verrou")
+_KEYWORDS = ("agent", "service", "autorise", "plafond", "duree", "verrou", "laisse")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}\Z")
 _ID = re.compile(r"zyon5?:[A-Za-z0-9_\-]{10,100}\Z")
 
@@ -98,6 +100,12 @@ def parse(text: str) -> dict:
             out["max_amount"] = _amount(rest, n)
         elif kw == "duree":
             out["ttl_s"] = _duration(rest, n)
+        elif kw == "laisse":                                   # laisse 30 x 1j : 30 battements, un par jour
+            mm = re.fullmatch(r"([0-9]{1,4})[ \t]*x[ \t]*(\S+)", rest)
+            if not mm: raise _err("laisse_invalide", n)
+            periods, period = int(mm.group(1)), _duration(mm.group(2), n)
+            if not (1 <= periods <= 3650) or period < 60:     raise _err("laisse_invalide", n)
+            out["leash"] = (periods, period)
     if not started: raise _err("entete_manquante")
     for k, need in (("agent", "agent"), ("service", "service"), ("scope", "autorise"),
                     ("max_amount", "plafond"), ("ttl_s", "duree")):
@@ -106,10 +114,16 @@ def parse(text: str) -> dict:
     return out
 
 
-def compile_mandate(text: str, user) -> dict:
-    """Texte ZML -> mandat signé par `user`."""
+def compile_mandate(text: str, user, leash_seed: bytes | None = None) -> dict:
+    """Texte ZML -> mandat signé par `user`. Si le texte contient `laisse`, il faut fournir la graine
+    secrète de 32 octets (gardée par l'humain : c'est elle qui produit les battements)."""
+    from zyon import new_leash
     p = parse(text)
-    return make_mandate(user, p["agent"], p["service"], p["scope"], p["max_amount"], p["ttl_s"], p["bind"] or None)
+    leash = None
+    if "leash" in p:
+        if leash_seed is None: raise _err("laisse_graine_manquante")
+        leash = new_leash(p["leash"][0], p["leash"][1], seed=leash_seed)[0]
+    return make_mandate(user, p["agent"], p["service"], p["scope"], p["max_amount"], p["ttl_s"], p["bind"] or None, leash)
 
 
 def _fmt_amount(v: float) -> str:
@@ -128,6 +142,11 @@ def render(body: dict) -> str:
     lines = ["mandat", f"agent    {body['sub']}", f"service  {body['aud']}",
              f"autorise {', '.join(sorted(body['scope']))}", f"plafond  {_fmt_amount(body['max_amount'])}",
              f"duree    {_fmt_duration(body['exp'] - body['iat'])}"]
+    if "leash" in body:
+        import datetime
+        L = body["leash"]
+        debut = datetime.datetime.fromtimestamp(L["t0"], datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        lines.append(f"laisse   {L['n']} x {_fmt_duration(L['period'])}   # un battement par période, depuis {debut}")
     for k in sorted(body.get("bind", {})):
         lines.append(f"verrou   {k} = {json.dumps(body['bind'][k], ensure_ascii=False)}")
     return "\n".join(lines) + "\n"

@@ -5,7 +5,7 @@ from mcp.client.stdio import stdio_client
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORK = tempfile.mkdtemp()
-for f in ("zyon.py", "zyon_mcp.py", "zyon_wallet.py", "demo_shop.py"):
+for f in ("zyon.py", "zyon_mcp.py", "zyon_wallet.py", "demo_shop.py", "zyon_langage.py"):
     shutil.copy(os.path.join(HERE, f), WORK)
 PY, PORT = sys.executable, 18765
 URL = f"http://127.0.0.1:{PORT}"
@@ -85,6 +85,24 @@ async def main():
         r = await call("zyon_call", {"url": URL, "capability": "buy", "args": {"item": "clavier", "amount": 25.0}, "mandate_id": "m2"})
         check("m2 toujours valable pour le vrai agent", r["ok"])
     await agent_session("agent.key", step4)
+
+    # 5) laisse : l'agent n'agit que si l'humain a posé le battement du jour
+    svc_id = json.load(urllib.request.urlopen(URL + "/.well-known/zyon.json"))["body"]["id"]
+    with open(os.path.join(WORK, "l1.zml"), "w") as f:
+        f.write(f"mandat\nagent {agent_id}\nservice {svc_id}\nautorise buy\nplafond 50\nduree 1h\nlaisse 30 x 1j\n")
+    out = wallet("zml", "l1.zml", "l1")
+    check("ZML avec laisse signé et relu (la laisse est affichée)", "laisse   30 x 1j" in out)
+    async def step5(s, call):
+        r = await call("zyon_call", {"url": URL, "capability": "buy", "args": {"item": "casque", "amount": 40.0}, "mandate_id": "l1"})
+        return r
+    r = await agent_session("agent.key", step5)
+    check("laisse : sans battement de l'humain, l'agent est bloqué", r.get("error") == "leash_pulse_missing")
+    wallet("pulse", "l1")
+    r = await agent_session("agent.key", step5)
+    check("laisse : battement du jour posé -> achat accepté", r.get("ok") is True)
+    graine = json.load(open(os.path.join(WORK, "laisse.json")))["l1"]
+    lu_par_agent = open(os.path.join(WORK, "wallet.json")).read() + open(os.path.join(WORK, "battements.json")).read()
+    check("adversarial : la graine de laisse n'est dans aucun fichier lu par l'agent", graine not in lu_par_agent)
 
 try:
     asyncio.run(main())

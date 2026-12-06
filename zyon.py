@@ -248,7 +248,7 @@ class RotatingIdentity:
 
 # ---------- mandat (humain -> clé d'agent) ----------
 def make_mandate(user: Identity, agent_id: str, service_id: str, scope, max_amount: float, ttl_s: int,
-                 bind: dict | None = None):
+                 bind: dict | None = None, leash: dict | None = None):
     """Mandat signé par l'humain `user` : l'agent `agent_id` peut appeler UNE fois, chez `service_id`,
     une capacité de la liste `scope` (noms de capacités), pour un montant <= `max_amount`, pendant `ttl_s` secondes.
     Le plafond vaut pour CE paiement unique, pas pour un budget cumulé.
@@ -260,7 +260,64 @@ def make_mandate(user: Identity, agent_id: str, service_id: str, scope, max_amou
     if bind:
         if not isinstance(bind, dict): raise ZyonError("bind_invalid")
         body["bind"] = dict(bind)
+    if leash is not None:
+        _leash_struct(leash)
+        body["leash"] = dict(leash)
     return {"body": body, "sig": user.sign(body)}
+
+# ---------- laisse : l'agent n'agit que tant que l'humain « bat » (chaîne de hachage, post-quantique) ----------
+LEASH_MAX_PERIODS, LEASH_MIN_PERIOD_S = 3650, 60
+
+def _h384(x: bytes) -> bytes: return hashlib.sha384(x).digest()
+
+def _chain(v: bytes, k: int) -> bytes:
+    for _ in range(k): v = _h384(b"zyon-laisse" + v)
+    return v
+
+def new_leash(periods: int, period_s: int, t0: float | None = None, seed: bytes | None = None):
+    """Crée une laisse : renvoie (laisse publique à mettre dans le mandat, secret à garder par l'HUMAIN).
+    Chaque période i, l'humain donne à l'agent le battement pulse(secret, laisse, i). Sans battement frais,
+    le mandat ne vaut plus rien, chez tous les services, sans les contacter."""
+    if isinstance(periods, bool) or not (isinstance(periods, int) and 1 <= periods <= LEASH_MAX_PERIODS): raise ZyonError("leash_invalid")
+    if isinstance(period_s, bool) or not (isinstance(period_s, int) and period_s >= LEASH_MIN_PERIOD_S):  raise ZyonError("leash_invalid")
+    seed = seed if seed is not None else secrets.token_bytes(32)
+    if not isinstance(seed, bytes) or len(seed) != 32:                        raise ZyonError("leash_invalid")
+    leash = {"anchor": _chain(seed, periods).hex(), "t0": float(t0 if t0 is not None else time.time()),
+             "period": period_s, "n": periods, "h": "sha384"}
+    return leash, seed
+
+def leash_period(leash: dict, now: float | None = None) -> int:
+    return math.floor(((now if now is not None else time.time()) - leash["t0"]) / leash["period"])
+
+def pulse(seed: bytes, leash: dict, i: int | None = None) -> str:
+    """Battement de la période i (défaut : maintenant). Seul le détenteur du secret peut le calculer."""
+    i = leash_period(leash) if i is None else i
+    if not (0 <= i < leash["n"]): raise ZyonError("leash_expired")
+    return _chain(seed, leash["n"] - i).hex()
+
+def _leash_struct(leash) -> None:
+    if not isinstance(leash, dict) or set(leash) != {"anchor", "t0", "period", "n", "h"} or leash["h"] != "sha384":
+        raise ZyonError("leash_invalid")
+    n, p = leash["n"], leash["period"]
+    if not (isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= LEASH_MAX_PERIODS): raise ZyonError("leash_invalid")
+    if not (isinstance(p, int) and not isinstance(p, bool) and p >= LEASH_MIN_PERIOD_S):     raise ZyonError("leash_invalid")
+    if isinstance(leash["t0"], bool) or not isinstance(leash["t0"], (int, float)) or not math.isfinite(leash["t0"]):
+        raise ZyonError("leash_invalid")
+    a = leash["anchor"]
+    if not (isinstance(a, str) and len(a) == 96 and all(c in "0123456789abcdef" for c in a)): raise ZyonError("leash_invalid")
+
+def check_leash(leash, pulse_hex, now: float | None = None) -> None:
+    """Lève ZyonError si le battement n'est pas celui de la période en cours."""
+    _leash_struct(leash)
+    n = leash["n"]
+    i = leash_period(leash, now)
+    if i < 0 or i >= n:                                            raise ZyonError("leash_expired")
+    try: v = bytes.fromhex(pulse_hex) if isinstance(pulse_hex, str) else None
+    except ValueError: v = None
+    if v is None or len(v) != 48:                                  raise ZyonError("leash_pulse_missing")
+    # battement d'il y a une période ou plus : H^i(v) n'atteint pas l'ancre -> refus (pas de délai de grâce)
+    if not secrets.compare_digest(_chain(v, i).hex(), leash["anchor"]): raise ZyonError("leash_pulse_stale")
+
 
 def make_revocation(user: Identity, service_id: str, nonce: str):
     body = {"revoke": nonce, "aud": service_id, "iss": user.id, "iss_pub": user.pub, "ts": time.time()}
@@ -425,6 +482,7 @@ class ZyonService:
             now = time.time()
             if b["exp"] + CLOCK_SKEW_S < now:                      raise ZyonError("mandate_expired")
             if cap not in b["scope"]:                              raise ZyonError("mandate_scope")
+            if "leash" in b: check_leash(b["leash"], req.get("pulse"), now)   # laisse : battement frais exigé
             # le plafond porte sur le champ déclaré par le service (défaut "amount") ; absent ou douteux = refus.
             # Un service sans montant doit le dire explicitement : "amount_field": None.
             field = c.get("amount_field", "amount")
@@ -509,10 +567,11 @@ class ZyonClient:
         if expect_id and b["id"] != expect_id: raise ZyonError("service_id_unexpected")  # anti-usurpation
         return b
 
-    def call(self, base_url, manifest, capability, args, mandate=None):
+    def call(self, base_url, manifest, capability, args, mandate=None, pulse=None):
         """Appelle une capacité (avec mandat si elle est "write"). Renvoie le reçu vérifié ;
         sa signature est dans self.last_signed_receipt."""
         req = {"capability": capability, "args": args, "mandate": mandate or {}}
+        if pulse is not None: req["pulse"] = pulse        # battement de laisse fourni par l'humain
         if mandate:
             req["agent_pub"] = self.ident.pub
             req["pop"] = self.ident.sign({"nonce": mandate["body"]["nonce"], "capability": capability,
