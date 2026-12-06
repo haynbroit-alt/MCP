@@ -43,7 +43,7 @@ check("unités de durée s/m/h/j", [parse(zml(duree=d))["ttl_s"] for d in ("90s"
 check("adversarial : directive en double (deux plafonds) refusée", (code(lambda: parse(zml(["plafond 999999"]))) or "").startswith("zml_directive_double@"))
 check("adversarial : verrou en double refusé", code(lambda: parse(zml(['verrou a = "1"', 'verrou a = "2"']))) == "zml_verrou_double@8")
 check("adversarial : directive inconnue refusée", code(lambda: parse(zml(["illimite oui"]))) == "zml_directive_inconnue@7")
-check("adversarial : mot-clé en lettres cyrilliques (plаfond) refusé", code(lambda: parse(zml(plafond=None, extra=["plаfond 100"]))).startswith("zml_directive_inconnue"))
+check("adversarial : mot-clé en lettres cyrilliques (a cyrillique) refusé", code(lambda: parse(zml(plafond=None, extra=["pl\u0430fond 100"]))).startswith("zml_directive_inconnue"))
 check("adversarial : caractère invisible / inversion de sens refusé", code(lambda: parse(zml(['verrou iban = "FR76‮321"']))).startswith("zml_caractere_interdit"))
 for v in ("-5", "1e999", "NaN", "inf", "true", "1,5", "0x10", ""):
     check(f"adversarial : plafond « {v} » refusé", code(lambda: parse(zml(plafond=v)))  in ("zml_plafond_invalide@5", "zml_plafond_manquant"))
