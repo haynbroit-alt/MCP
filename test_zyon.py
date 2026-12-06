@@ -6,14 +6,14 @@ PASS = FAIL = 0
 
 def private_ok(path):
     """Le fichier n'est lisible que par son propriétaire : mode 600 (POSIX) ; sous Windows, chaque entrée
-    d'accès (ACE) doit désigner l'utilisateur courant et aucune ne doit être héritée « (I) »."""
+    d'accès (ACE) doit désigner l'utilisateur, SYSTEM ou Administrators (l'équivalent de root), aucune héritée."""
     import os, subprocess, getpass, re
     if os.name != "nt":
         return oct(os.stat(path).st_mode & 0o777) == "0o600"
     out = subprocess.run(["icacls", path], capture_output=True, text=True).stdout
     aces = re.findall(r"([^\s:]+\\?[^\s:]*):\(", out.replace(path, "", 1))
-    me = getpass.getuser().lower()
-    ok = bool(aces) and all(a.lower().split("\\")[-1] == me for a in aces) and "(I)" not in out
+    permis = {getpass.getuser().lower(), "system", "administrators"}   # équivalent du mode 600 (root peut lire)
+    ok = bool(aces) and all(a.lower().split("\\")[-1] in permis for a in aces) and "(I)" not in out
     if not ok: print("   icacls:", out.strip().replace("\n", " | "))
     return ok
 
@@ -125,6 +125,7 @@ check("après redémarrage : révocation conservée", raises(lambda: agent.call(
 check("fichier de clé privée lisible par le seul propriétaire", private_ok(skey))
 _ouvert = skey + ".ouvert"; open(_ouvert, "w").write("x")
 if os.name != "nt": os.chmod(_ouvert, 0o644)
+else: import subprocess as _sp; _sp.run(["icacls", _ouvert, "/grant", "*S-1-1-0:R"], check=True, capture_output=True)  # lisible par Tout le monde
 check("adversarial : un fichier ordinaire (droits par défaut) est détecté comme NON protégé", not private_ok(_ouvert))
 os.remove(_ouvert)
 

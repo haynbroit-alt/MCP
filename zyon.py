@@ -87,6 +87,9 @@ def _restrict_owner(path):
     import getpass, subprocess
     subprocess.run(["icacls", path, "/inheritance:r", "/grant:r", f"{getpass.getuser()}:F"],
                    check=True, capture_output=True)
+    # retire aussi les droits EXPLICITES des groupes larges : Tout le monde, Utilisateurs authentifiés, Utilisateurs
+    subprocess.run(["icacls", path, "/remove:g", "*S-1-1-0", "*S-1-5-11", "*S-1-5-32-545"],
+                   check=True, capture_output=True)
 
 def _write_private(path, data: str):
     if os.name == "nt":                       # restreindre AVANT d'écrire le secret (pas de fenêtre lisible)
