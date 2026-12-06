@@ -147,6 +147,8 @@ zyon-wallet pulse f42             # battement du jour, posé dans battements.jso
 
 Antériorité : le principe du battement existe (par ex. HBHC, arXiv:2605.20704, entre agents, en ECDSA). Zyon l'applique au mandat de dépense signé par l'humain, en post-quantique, sans contact avec un tiers et sans lien entre services. Détails : `docs/LABO_JOURNAL.md`, EXP-11.
 
+Agent qui agit hors de Zyon (bot de trading, publication automatique) : `zyon_garde.Garde` consulte la laisse avant chaque action. Mode `observe` = ne bloque rien, note « aurait bloqué » ; mode `enforce` = bloque. Vendre, fermer une position ou un stop-loss ne sont jamais bloqués. C'est un fusible, pas une barrière : un agent compromis peut l'ignorer.
+
 Anonymat de l'agent : `zyon_anonyme.PseudonymousAgent` donne aussi à l'agent un ID différent chez chaque service. Avec les pseudonymes humains et une laisse dérivée par service, deux services ne partagent plus aucun identifiant.
 
 ## Expérimental : un pseudonyme par service
@@ -186,6 +188,7 @@ python3 test_cnsa.py          # niveau ML-DSA-87
 python3 test_langage.py       # langage ZML
 python3 test_anonyme.py       # pseudonymes par service (expérimental)
 python3 test_laisse.py        # laisse (battement humain) et anonymat de l'agent
+python3 test_garde.py         # garde-laisse pour agents hors Zyon (observation puis blocage)
 zyon-wallet id                                                 # ton ID humain
 python3 demo_shop.py 8765 <TON_ID> &                           # boutique fictive (fichier du dépôt)
 # brancher zyon-mcp comme serveur MCP stdio dans ton client (même ZYON_WALLET que zyon-wallet), puis demander zyon_whoami
