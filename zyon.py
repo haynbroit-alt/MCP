@@ -1,4 +1,4 @@
-"""ZYON v0.3 - prototype. Couche "agent-native" au-dessus de HTTP.
+"""ZYON Q (v0.4) - prototype. Couche "agent-native" au-dessus de HTTP.
 
   1. Zyon ID      : identité auto-certifiée = hash de la clé publique (pas de domaine/CA)
   2. Discovery    : /.well-known/zyon.json, manifeste signé
@@ -10,6 +10,8 @@
 v0.2 : nonces et révocations persistés sur disque (survivent au redémarrage).
 v0.3 : signatures HYBRIDES Ed25519 + ML-DSA-65 (FIPS 204, post-quantique) : un faux exige de casser LES DEUX.
        Journal de reçus chaîné par hash (SHA-256) : suppression, réécriture et double version détectables.
+v0.4 : identité ROTATIVE à pré-rotation (journal d'événements de clé). L'ID ne change jamais ; chaque rotation
+       révèle la clé dont le hash avait été engagé. Migration classique -> post-quantique sans changer d'identité.
 """
 import base64, hashlib, json, os, secrets, threading, time, urllib.request
 from html.parser import HTMLParser
@@ -58,22 +60,30 @@ class Identity:
         ed = b64(self._sk.sign(msg))
         return HYB + ed + "." + b64(self._pq.sign(msg)) if self._pq else ed
 
-    def save(self, path):
+    def secret(self) -> str:
         raw = lambda k: b64(k.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw,
                                             serialization.NoEncryption()))
-        data = HYB + raw(self._sk) + "." + raw(self._pq) if self._pq else raw(self._sk)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)   # lisible par le seul propriétaire
-        with os.fdopen(fd, "w") as f: f.write(data)
+        return HYB + raw(self._sk) + "." + raw(self._pq) if self._pq else raw(self._sk)
+
+    @classmethod
+    def from_secret(cls, data: str):
+        if data.startswith(HYB):
+            ed, ml = data[len(HYB):].split(".")
+            return cls(Ed25519PrivateKey.from_private_bytes(unb64(ed)), MLDSA65PrivateKey.from_seed_bytes(unb64(ml)))
+        return cls(Ed25519PrivateKey.from_private_bytes(unb64(data)), pq=False)   # ancienne clé v0.2
+
+    def save(self, path):
+        _write_private(path, self.secret())
 
     @classmethod
     def load_or_create(cls, path, pq=True):
         if os.path.exists(path):
-            with open(path) as f: data = f.read().strip()
-            if data.startswith(HYB):
-                ed, ml = data[len(HYB):].split(".")
-                return cls(Ed25519PrivateKey.from_private_bytes(unb64(ed)), MLDSA65PrivateKey.from_seed_bytes(unb64(ml)))
-            return cls(Ed25519PrivateKey.from_private_bytes(unb64(data)), pq=False)   # ancienne clé v0.2
+            with open(path) as f: return cls.from_secret(f.read().strip())
         i = cls(pq=pq); i.save(path); return i
+
+def _write_private(path, data: str):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)   # lisible par le seul propriétaire
+    with os.fdopen(fd, "w") as f: f.write(data)
 
 def is_pq_key(pub: str) -> bool:
     return isinstance(pub, str) and pub.startswith(HYB)
@@ -101,6 +111,70 @@ def verify(pub: str, obj, sig: str) -> bool:
 
 class ZyonError(Exception):
     pass
+
+
+# ---------- identité rotative à pré-rotation (journal d'événements de clé, « KEL ») ----------
+ROT = "zyonr:"
+
+def key_digest(pub: str) -> str:
+    return hashlib.sha256(pub.encode()).hexdigest()
+
+def event_hash(ev) -> str:
+    return hashlib.sha256(canon(ev["body"])).hexdigest()
+
+def verify_kel(kel):
+    """Valide un journal d'événements de clé. Renvoie (identité, clé publique courante).
+    Règle de pré-rotation : chaque nouvelle clé doit avoir pour hash l'engagement « n » de l'événement précédent,
+    et l'événement est signé par cette NOUVELLE clé. Voler la clé courante ne permet donc pas de tourner."""
+    if not isinstance(kel, list) or not kel: raise ZyonError("kel_invalid")
+    icp = kel[0]; b = icp.get("body") or {}
+    if b.get("t") != "icp" or b.get("s") != 0 or not verify(b.get("k", ""), b, icp.get("sig", "")):
+        raise ZyonError("kel_invalid")
+    aid = ROT + b64(hashlib.sha256(canon(b)).digest())[:26]
+    prev = icp
+    for i, ev in enumerate(kel[1:], start=1):
+        e = ev.get("body") or {}
+        if (e.get("t") != "rot" or e.get("aid") != aid or e.get("s") != i or e.get("p") != event_hash(prev)
+                or key_digest(e.get("k", "")) != prev["body"]["n"] or not verify(e["k"], e, ev.get("sig", ""))):
+            raise ZyonError("kel_invalid")
+        prev = ev
+    return aid, prev["body"]["k"]
+
+class RotatingIdentity:
+    """Identité stable (zyonr:...) dont la clé peut changer, y compris d'algorithme (classique -> hybride PQ)."""
+    def __init__(self, pq=True, next_pq=True, _state=None):
+        if _state:
+            self.cur, self.nxt, self.kel = (Identity.from_secret(_state["cur"]), Identity.from_secret(_state["nxt"]),
+                                            _state["kel"])
+        else:
+            self.cur, self.nxt = Identity(pq=pq), Identity(pq=next_pq)
+            body = {"t": "icp", "s": 0, "k": self.cur.pub, "n": key_digest(self.nxt.pub)}
+            self.kel = [{"body": body, "sig": self.cur.sign(body)}]
+        self.id, _ = verify_kel(self.kel)
+
+    @property
+    def pub(self): return self.cur.pub
+
+    @property
+    def is_pq(self): return self.cur.is_pq
+
+    def sign(self, obj) -> str:
+        return self.cur.sign(obj)
+
+    def rotate(self, next_pq=True):
+        new_next = Identity(pq=next_pq)
+        body = {"t": "rot", "aid": self.id, "s": len(self.kel), "p": event_hash(self.kel[-1]),
+                "k": self.nxt.pub, "n": key_digest(new_next.pub)}
+        self.kel.append({"body": body, "sig": self.nxt.sign(body)})      # signé par la clé pré-engagée
+        self.cur, self.nxt = self.nxt, new_next
+        return self.kel[-1]
+
+    def save(self, path):
+        _write_private(path, json.dumps({"cur": self.cur.secret(), "nxt": self.nxt.secret(), "kel": self.kel}))
+
+    @classmethod
+    def load(cls, path):
+        with open(path) as f: return cls(_state=json.load(f))
 
 
 # ---------- mandat (humain -> clé d'agent) ----------
@@ -178,6 +252,10 @@ class ZyonService:
         self.require_pq = require_pq                 # refuse toute signature classique seule (anti-dégradation)
         self.log_path = state_path + ".log.jsonl" if state_path else None
         self.log, self.log_lock = [], threading.Lock()
+        self.kel_path = state_path + ".kels.json" if state_path else None
+        self.kels, self.kel_lock, self.duplicity = {}, threading.Lock(), []
+        if self.kel_path and os.path.exists(self.kel_path):
+            with open(self.kel_path) as f: self.kels = json.load(f)
         if self.log_path and os.path.exists(self.log_path):
             with open(self.log_path) as f: self.log = [json.loads(l) for l in f if l.strip()]
 
@@ -191,6 +269,26 @@ class ZyonService:
             if self.log_path:
                 with open(self.log_path, "a") as f: f.write(json.dumps(item) + "\n")
             return item
+
+    def register_kel(self, req):
+        """Accepte un journal de clés auto-vérifiant. Il ne peut que s'ALLONGER ; deux versions divergentes
+        d'un même événement sont une preuve de compromission conservée (duplicity)."""
+        kel = req.get("kel")
+        aid, cur = verify_kel(kel)
+        with self.kel_lock:
+            old = self.kels.get(aid)
+            if old:
+                n = min(len(old), len(kel))
+                if [event_hash(e) for e in old[:n]] != [event_hash(e) for e in kel[:n]]:
+                    self.duplicity.append({"aid": aid, "known": old, "presented": kel})
+                    raise ZyonError("kel_duplicity")
+                if len(kel) < len(old): raise ZyonError("kel_stale")
+            self.kels[aid] = kel
+            if self.kel_path:
+                tmp = self.kel_path + ".tmp"
+                with open(tmp, "w") as f: json.dump(self.kels, f)
+                os.replace(tmp, self.kel_path)
+        return {"aid": aid, "seq": len(kel) - 1, "current_key_digest": key_digest(cur)}
 
     def log_head(self):
         with self.log_lock:
@@ -207,7 +305,11 @@ class ZyonService:
 
     def _check_issuer(self, b, sig):
         if not isinstance(b, dict) or not verify(b.get("iss_pub", ""), b, sig): raise ZyonError("bad_signature")
-        if zyon_id(b["iss_pub"]) != b.get("iss"):                              raise ZyonError("issuer_id_mismatch")
+        if str(b.get("iss", "")).startswith(ROT):                              # identité rotative
+            with self.kel_lock: kel = self.kels.get(b["iss"])
+            if not kel:                                                        raise ZyonError("issuer_kel_unknown")
+            if verify_kel(kel)[1] != b["iss_pub"]:                              raise ZyonError("issuer_key_rotated_out")
+        elif zyon_id(b["iss_pub"]) != b.get("iss"):                            raise ZyonError("issuer_id_mismatch")
         if self.require_pq and not is_pq_key(b["iss_pub"]):                     raise ZyonError("issuer_not_post_quantum")
         if b["iss"] not in self.trusted:                                       raise ZyonError("issuer_untrusted")
         if b.get("aud") != self.ident.id:                                      raise ZyonError("wrong_audience")
@@ -255,7 +357,8 @@ class ZyonService:
                 elif self.path == "/zyon/log/head": self._send(200, svc.log_head())
                 else: self._send(404, {"error": "not_found"})
             def do_POST(self):
-                route = {"/zyon/call": svc.handle_call, "/zyon/revoke": svc.handle_revoke}.get(self.path)
+                route = {"/zyon/call": svc.handle_call, "/zyon/revoke": svc.handle_revoke,
+                         "/zyon/kel": svc.register_kel}.get(self.path)
                 if not route: return self._send(404, {"error": "not_found"})
                 try:
                     n = int(self.headers.get("Content-Length", 0))
@@ -309,6 +412,9 @@ class ZyonClient:
         with urllib.request.urlopen(base_url + "/zyon/log/head", timeout=5) as r: h = json.load(r)
         if not verify(manifest["pub"], h["body"], h["sig"]): raise ZyonError("log_head_bad_signature")
         return h["body"]
+
+def publish_kel(base_url, ident: "RotatingIdentity"):
+    return _post(base_url + "/zyon/kel", {"kel": ident.kel})
 
 def revoke(base_url, user: Identity, service_id: str, nonce: str):
     return _post(base_url + "/zyon/revoke", make_revocation(user, service_id, nonce))

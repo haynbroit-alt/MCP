@@ -9,11 +9,12 @@ OAuth répond « cette appli a accès à ton compte ». Zyon répond « cet agen
 
 **Propriété clé : le LLM ne peut pas s'autoriser lui-même.** Les mandats sont signés par l'humain, hors du LLM. Une injection de prompt ne peut ni en créer, ni en élargir, ni en réutiliser.
 
-## Ce que fait le prototype (v0.3)
+## Ce que fait le prototype (ZYON Q, v0.4)
 | Brique | Rôle |
 |---|---|
 | Zyon ID | identité = hash de la clé publique **hybride Ed25519 + ML-DSA-65** (post-quantique, FIPS 204), aucun domaine ni CA requis |
 | Post-quantique | toute signature est hybride : un faussaire doit casser les deux algorithmes ; le classique seul est refusé par défaut |
+| Identité rotative | `zyonr:` : l'ID ne change jamais ; pré-rotation par hash ; migration classique vers post-quantique sans changer d'identité |
 | Manifeste | `/.well-known/zyon.json` signé, liste les capacités (`read` / `write`) |
 | Mandat | signé par l'humain : agent précis, service précis, portée, plafond, expiration, usage unique |
 | Preuve de possession | à chaque appel, l'agent signe (nonce + capacité + hash des arguments) |
@@ -25,7 +26,7 @@ OAuth répond « cette appli a accès à ton compte ». Zyon répond « cet agen
 
 ## Démarrage (Python 3.10+, `pip install -r requirements.txt`, `cryptography` ≥ 50 pour ML-DSA)
 ```bash
-python3 test_zyon.py      # 47 tests du cœur (attaques comprises)
+python3 test_zyon.py      # 65 tests du cœur (attaques comprises)
 python3 test_mcp.py       # 14 tests de bout en bout, 4 processus séparés
 ```
 Démo manuelle :
@@ -39,7 +40,7 @@ python3 zyon_wallet.py revoke http://127.0.0.1:8765 m1         # annuler
 ```
 
 ## Attaques testées et bloquées
-rejeu · achat sans mandat · mandat inventé par le LLM · plafond dépassé · mauvaise portée · mandat expiré · mandat pour un autre service · mandat falsifié · émetteur non autorisé · usurpation du service · reçu modifié en transit · **vol du portefeuille complet par un autre agent** · fausse preuve de possession · arguments modifiés après signature · copie d'un mandat révoqué · rejeu après redémarrage du service · **dégradation vers une signature classique · moitié ML-DSA retirée ou fausse · moitié Ed25519 fausse · clé hybride bricolée · reçu supprimé ou réécrit dans le journal · double version d'un reçu.**
+rejeu · achat sans mandat · mandat inventé par le LLM · plafond dépassé · mauvaise portée · mandat expiré · mandat pour un autre service · mandat falsifié · émetteur non autorisé · usurpation du service · reçu modifié en transit · **vol du portefeuille complet par un autre agent** · fausse preuve de possession · arguments modifiés après signature · copie d'un mandat révoqué · rejeu après redémarrage du service · **dégradation vers une signature classique · moitié ML-DSA retirée ou fausse · moitié Ed25519 fausse · clé hybride bricolée · reçu supprimé ou réécrit dans le journal · double version d'un reçu · vol de la clé courante pour prendre l'identité · attaquant quantique ayant cassé la clé classique d'origine · journal de clés modifié, raccourci ou divergent.**
 
 ## Limites connues (honnêtes)
 - Prototype : pas de TLS intégré (à mettre derrière HTTPS), clés et portefeuille en fichiers locaux (mode 600) non chiffrés.
@@ -51,7 +52,17 @@ rejeu · achat sans mandat · mandat inventé par le LLM · plafond dépassé ·
 
 ---
 
+## Concurrence
+Les mandats signés existent déjà (Google AP2, jetons de capacité libres, brouillons IETF). Zyon se positionne en couche post-quantique et de preuve compatible avec eux : voir [`docs/CONCURRENCE.md`](docs/CONCURRENCE.md).
+
 ## Script d'entretien : 10 développeurs, 20 min chacun
+La liste nominative des cibles et les messages d'approche sont gardés **hors du dépôt public** (page privée de lhassan).
+Questions ajoutées pour les auteurs de projets concurrents :
+7. « Qu'est-ce qui vous a fait choisir votre format de jeton ? Qu'est-ce qui vous gêne dedans ? »
+8. « Le post-quantique est-il dans votre feuille de route ? Un client ou un auditeur l'a-t-il demandé ? »
+9. « Combien de temps faut-il conserver la preuve d'une action d'agent (audit, litige, conformité) ? »
+10. « Un module qui ajoute signature hybride et reçu chaîné à vos jetons existants vous intéresserait-il ? »
+
 **Cible** : des développeurs qui exposent déjà des actions à des agents (serveurs MCP, API de paiement, réservation, e-commerce, outils internes).
 
 **Ne pas vendre. Faire raconter.**

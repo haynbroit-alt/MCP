@@ -174,6 +174,70 @@ s4 = ZyonService("B", shop.caps, [human.id], Identity.load_or_create(k3), st3); 
 agent.call(u4, mf4, "search", {"query": "cas"}); r_b = agent.last_signed_receipt
 check("après redémarrage : la chaîne continue sans trou", verify_chain(mf4["pub"], [r_a, r_b]))
 
+# --- v0.4 ZYON Q : identité rotative à pré-rotation
+import copy as _cp
+def buy_with(ident, amount=1.0):
+    m = make_mandate(ident, agent.ident.id, shop.ident.id, ["buy"], 50.0, 60)
+    return agent.call(url, mf, "buy", {"item": "casque", "amount": amount}, m)
+rot = RotatingIdentity()
+shop.trusted.add(rot.id)
+check("identité rotative zyonr: stable", rot.id.startswith("zyonr:") and verify_kel(rot.kel)[0] == rot.id)
+check("KEL inconnu du service refusé", raises(lambda: buy_with(rot), "mandate_issuer_kel_unknown"))
+publish_kel(url, rot)
+check("après publication du KEL, mandat accepté", buy_with(rot)["result"]["charged"] == 1.0)
+old_cur = _cp.copy(rot.cur); aid0 = rot.id
+rot.rotate(); publish_kel(url, rot)
+check("rotation : l'identité ne change pas", rot.id == aid0 and verify_kel(rot.kel)[0] == aid0)
+m_old = make_mandate(old_cur, agent.ident.id, shop.ident.id, ["buy"], 50.0, 60)
+m_old["body"]["iss"] = rot.id; m_old["sig"] = old_cur.sign(m_old["body"])
+check("mandat signé avec l'ancienne clé refusé après rotation", raises(lambda: agent.call(url, mf, "buy", {"item": "casque", "amount": 1.0}, m_old), "mandate_issuer_key_rotated_out"))
+check("mandat signé avec la nouvelle clé accepté", buy_with(rot)["result"]["charged"] == 1.0)
+# un voleur de la clé COURANTE tente de tourner vers SA clé : impossible sans la clé pré-engagée
+thief_key = Identity()
+forged = _cp.deepcopy(rot.kel)
+body = {"t": "rot", "aid": rot.id, "s": len(forged), "p": event_hash(forged[-1]), "k": thief_key.pub, "n": key_digest(Identity().pub)}
+forged.append({"body": body, "sig": rot.cur.sign(body)})
+check("voleur de la clé courante ne peut pas prendre l'identité", raises(lambda: zyon._post(url + "/zyon/kel", {"kel": forged}), "kel_invalid"))
+forged[-1] = {"body": body, "sig": thief_key.sign(body)}
+check("même signé par sa propre clé : engagement non respecté", raises(lambda: zyon._post(url + "/zyon/kel", {"kel": forged}), "kel_invalid"))
+tampered = _cp.deepcopy(rot.kel); tampered[1]["body"]["k"] = Identity().pub
+check("KEL modifié refusé", raises(lambda: zyon._post(url + "/zyon/kel", {"kel": tampered}), "kel_invalid"))
+check("KEL plus court (retour en arrière) refusé", raises(lambda: zyon._post(url + "/zyon/kel", {"kel": rot.kel[:1]}), "kel_stale"))
+# fuite de la clé pré-engagée : deux histoires valides divergentes = preuve de compromission
+twin = RotatingIdentity(_state={"cur": rot.cur.secret(), "nxt": rot.nxt.secret(), "kel": _cp.deepcopy(rot.kel)})
+twin.rotate(); rot.rotate(); publish_kel(url, rot)
+check("histoires divergentes détectées et conservées comme preuve",
+      raises(lambda: publish_kel(url, twin), "kel_duplicity") and shop.duplicity and shop.duplicity[-1]["aid"] == rot.id)
+# MIGRATION : identité née classique (aujourd'hui), passage au post-quantique sans changer d'ID
+legacy_rot = RotatingIdentity(pq=False, next_pq=True)
+shop.trusted.add(legacy_rot.id); publish_kel(url, legacy_rot)
+check("identité classique refusée tant qu'elle n'a pas migré", raises(lambda: buy_with(legacy_rot), "mandate_issuer_not_post_quantum"))
+lid = legacy_rot.id
+legacy_rot.rotate(); publish_kel(url, legacy_rot)
+check("migration classique -> hybride PQ : même ID, mandat accepté", legacy_rot.id == lid and legacy_rot.is_pq and buy_with(legacy_rot)["result"]["charged"] == 1.0)
+# attaquant QUANTIQUE : il a cassé la clé classique d'origine (il en connaît le secret) mais pas le hash d'engagement
+qbroken = RotatingIdentity(pq=False, next_pq=True); shop.trusted.add(qbroken.id); publish_kel(url, qbroken)
+stolen_classical = qbroken.cur
+attacker_new = Identity()
+qbody = {"t": "rot", "aid": qbroken.id, "s": 1, "p": event_hash(qbroken.kel[0]), "k": attacker_new.pub, "n": key_digest(Identity().pub)}
+qforged = qbroken.kel + [{"body": qbody, "sig": attacker_new.sign(qbody)}]
+check("attaquant quantique ayant cassé la clé classique ne peut pas migrer à sa place",
+      raises(lambda: zyon._post(url + "/zyon/kel", {"kel": qforged}), "kel_invalid"))
+qbroken.rotate(); publish_kel(url, qbroken)
+m_q = make_mandate(stolen_classical, agent.ident.id, shop.ident.id, ["buy"], 50.0, 60)
+m_q["body"]["iss"] = qbroken.id; m_q["sig"] = stolen_classical.sign(m_q["body"])
+check("après migration, la clé classique cassée est inutilisable", raises(lambda: agent.call(url, mf, "buy", {"item": "casque", "amount": 1.0}, m_q), "mandate_issuer_key_rotated_out"))
+m_r = make_mandate(rot, agent.ident.id, shop.ident.id, ["buy"], 50.0, 60)
+check("révocation par une identité rotative", revoke(url, rot, shop.ident.id, m_r["body"]["nonce"])["revoked"] and raises(lambda: agent.call(url, mf, "buy", {"item": "casque", "amount": 1.0}, m_r), "mandate_revoked"))
+rp = _os.path.join(_tf.mkdtemp(), "rot.json"); rot.save(rp); back = RotatingIdentity.load(rp)
+check("identité rotative sauvegardée/relue (mode 600)", back.id == rot.id and back.pub == rot.pub and oct(_os.stat(rp).st_mode & 0o777) == "0o600")
+d5 = _tf.mkdtemp(); k5, st5 = _os.path.join(d5, "s.key"), _os.path.join(d5, "st.json")
+s5 = ZyonService("C", shop.caps, [rot.id], Identity.load_or_create(k5), st5); u5 = s5.serve(); publish_kel(u5, rot)
+s5.httpd.shutdown(); s5.httpd.server_close()
+s6 = ZyonService("C", shop.caps, [rot.id], Identity.load_or_create(k5), st5); u6 = s6.serve(); mf6 = agent.discover(u6)
+m6b = make_mandate(rot, agent.ident.id, mf6["id"], ["buy"], 50.0, 60)
+check("après redémarrage : KEL conservé, mandat accepté", agent.call(u6, mf6, "buy", {"item": "casque", "amount": 1.0}, m6b)["result"]["charged"] == 1.0)
+
 # --- GATEWAY (site HTTP classique, aucun support Zyon)
 class Legacy(BaseHTTPRequestHandler):
     def log_message(self, *a): pass

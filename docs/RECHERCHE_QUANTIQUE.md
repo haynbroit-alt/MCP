@@ -6,7 +6,7 @@ Légende : **PROUVÉ** (test exécuté ou source citée) · **HYPOTHÈSE** · **
 | Axe | Verdict | Statut |
 |---|---|---|
 | 1. Cryptographie post-quantique | **RETENUE** | implémentée en v0.3 (hybride Ed25519 + ML-DSA-65), 19 nouveaux tests |
-| 2. « Identité quantique » (QKD, authentification quantique) | **ÉCARTÉE**, puis **REFORMULÉE** en « identité post-quantique avec rotation des clés » | à construire |
+| 2. « Identité quantique » (QKD, authentification quantique) | **ÉCARTÉE**, puis **REFORMULÉE** en « identité post-quantique avec rotation des clés » | **implémentée en v0.4 (ZYON Q)**, 18 nouveaux tests |
 | 3. « Preuves quantiques » | **REFORMULÉE** en « preuves d'exécution post-quantiques » | première brique en v0.3 (journal chaîné par hash) |
 
 ---
@@ -65,6 +65,28 @@ La différence est négligeable pour un appel réseau. La taille compte si on st
   - Il permet de changer d'algorithme sans changer d'identité (agilité).
 - **Antériorité.** KERI (Key Event Receipt Infrastructure) utilise déjà la pré-rotation *(mémoire)*. Zyon doit s'en inspirer ou s'y raccorder, pas le réinventer.
 - **Probabilité que ce soit utile aux premiers clients : 40 % (HYPOTHÈSE).** C'est surtout utile pour des identités de service de longue durée.
+
+### Implémentée en v0.4 « ZYON Q » (PROUVÉ, tests exécutés)
+- **Identité stable.** Une identité `zyonr:` est le hash de l'événement de naissance ; elle ne change jamais, même quand la clé change.
+- **Pré-rotation.** Chaque rotation révèle une clé dont le hash avait été engagé, et l'événement est signé par cette nouvelle clé. Un voleur de la clé courante ne peut pas prendre l'identité.
+- **Migration post-quantique sans rupture.** Une identité née avec une clé classique migre vers l'hybride en gardant son ID. Elle est refusée par les services tant qu'elle n'a pas migré.
+- **Résistance à un attaquant quantique futur.** S'il casse la clé classique d'origine, il ne peut pas migrer à la place du propriétaire : il lui faudrait une clé dont le hash correspond à l'engagement, et le hash (SHA-256) résiste. Après la migration, la clé cassée est inutilisable.
+- **Duplicité.** Si la clé pré-engagée fuit et que deux histoires valides divergent, le service le détecte et garde les deux versions comme preuve de compromission.
+- **Sécurité du journal.** Un journal de clés modifié ou raccourci (retour en arrière) est refusé. Le journal est conservé après un redémarrage, et une identité rotative peut révoquer ses mandats.
+- **Limites.**
+  - Les agents n'ont pas encore d'identité rotative ; seuls les humains et les émetteurs en ont.
+  - Il n'existe pas de témoins indépendants pour diffuser les journaux de clés.
+  - Un mandat signé avant une rotation devient invalide et doit être réémis.
+
+## ZYON Q : où en est l'intégration post-quantique
+| Couche | Menace quantique | État |
+|---|---|---|
+| Signatures (mandats, reçus, manifestes, preuves de possession) | contrefaçon (Shor) | **fait** : hybride Ed25519 + ML-DSA-65 |
+| Identité dans la durée | clé cassée = identité volée | **fait** : pré-rotation par hash et migration |
+| Journal de reçus | réécriture de l'historique | **fait** : chaînage SHA-256 |
+| Transport (confidentialité des mandats en transit) | « récolter maintenant, déchiffrer plus tard » | **à déployer** : HTTPS avec échange de clés hybride X25519MLKEM768. Le Python de cette machine embarque OpenSSL 3.5.9, qui le gère normalement (HYPOTHÈSE, non testé ici). C'est une affaire de configuration du serveur, pas de code Zyon. |
+| Archivage très long terme | cryptanalyse future de ML-DSA | **option** : SLH-DSA (hash seulement) pour les reçus archivés |
+| Agents à identité rotative | même risque que pour les humains | **à faire** |
 
 ---
 
