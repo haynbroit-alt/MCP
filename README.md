@@ -52,6 +52,9 @@ rejeu · achat sans mandat · mandat inventé par le LLM · plafond dépassé ·
 
 ---
 
+## Licence
+Apache 2.0 (voir [`LICENSE`](LICENSE) et [`NOTICE`](NOTICE)) : usage commercial libre, attribution obligatoire, et licence explicite sur les brevets des contributeurs.
+
 ## Journal du labo
 Hypothèses testées par des expériences reproductibles : [`docs/LABO_JOURNAL.md`](docs/LABO_JOURNAL.md) (scripts dans `experiences/`).
 
