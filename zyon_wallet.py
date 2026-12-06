@@ -7,6 +7,7 @@
       ex. ... pay_invoice 100 3600 f42 dest=FR7612345 invoice=F-42
       -> en plus, l'agent ne peut payer QUE ce bénéficiaire et cette facture.
   zyon-wallet zml FICHIER NOM                      -> signe le mandat écrit en langage ZML dans FICHIER
+  zyon-wallet pulse NOM                            -> battement du jour à donner à l'agent (mandat avec « laisse »)
   zyon-wallet show NOM                             -> relit le mandat SIGNÉ en ZML (signature vérifiée)
   zyon-wallet list
   zyon-wallet revoke URL m1                        -> annule m1 chez le service
@@ -16,6 +17,13 @@ from zyon import Identity, ZyonClient, make_mandate, revoke, _write_private
 
 KEY = os.environ.get("ZYON_HUMAN_KEY", "human.key")
 WALLET = os.environ.get("ZYON_WALLET", "wallet.json")
+# graines de laisse : fichier SÉPARÉ, jamais lu par le pont MCP (sinon l'agent fabriquerait ses battements)
+LEASH = os.environ.get("ZYON_LEASH", "laisse.json")
+# battements du jour : seul fichier que l'agent lit pour la laisse ; il ne contient que des battements
+PULSES = os.environ.get("ZYON_PULSES", "battements.json")
+
+def _jload(p):
+    return json.load(open(p)) if os.path.exists(p) else {}
 
 def load():
     return json.load(open(WALLET)) if os.path.exists(WALLET) else {}
@@ -38,9 +46,20 @@ def main(a):
         print(f"mandat {mid} : {scope} <= {max_amount} (un seul appel) pour {agent_id} chez {svc['name']} ({svc['id']}){lock}")
     elif a[:1] == ["zml"] and len(a) == 3:
         from zyon_langage import compile_mandate, explain
-        with open(a[1], encoding="utf-8") as f: m = compile_mandate(f.read(), me)
+        import secrets as _s
+        graine = _s.token_bytes(32)                        # graine de laisse : reste dans le portefeuille (mode 600)
+        with open(a[1], encoding="utf-8") as f: m = compile_mandate(f.read(), me, leash_seed=graine)
+        if "leash" in m["body"]:
+            g = _jload(LEASH); g[a[2]] = graine.hex(); _write_private(LEASH, json.dumps(g, indent=1))
         w = load(); w[a[2]] = m; save(w)
         print(f"mandat {a[2]} signé. Voici exactement ce que tu as signé :\n" + explain(m))
+    elif a[:1] == ["pulse"] and len(a) == 2:
+        from zyon import pulse
+        m, g = load().get(a[1]), _jload(LEASH).get(a[1])
+        if not m or not g or "leash" not in m["body"]: print("mandat inconnu ou sans laisse"); return 1
+        p = pulse(bytes.fromhex(g), m["body"]["leash"])
+        b = _jload(PULSES); b[a[1]] = p; _write_private(PULSES, json.dumps(b, indent=1))
+        print(p)
     elif a[:1] == ["show"] and len(a) == 2:
         from zyon_langage import explain
         w = load()

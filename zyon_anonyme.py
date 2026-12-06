@@ -73,3 +73,35 @@ def verify_link(proof: dict, id_a: str | None = None, id_b: str | None = None) -
         return verify(b["a_pub"], b, proof["sig_a"]) and verify(b["b_pub"], b, proof["sig_b"])
     except (KeyError, TypeError, AttributeError, ZyonError):
         return False
+
+
+class PseudonymousAgent:
+    """ANONYMAT DE L'AGENT : l'agent aussi a une identité différente chez chaque service.
+    Sans ça, le même agent partout suffit à recouper les pseudonymes de l'humain.
+    L'agent dit à l'humain son ID pour un service (`id_for`) ; l'humain signe le mandat pour CET ID."""
+    def __init__(self, master: "MasterSecret", level=65):
+        from zyon import ZyonClient
+        self.master, self.level, self._Client = master, level, ZyonClient
+        self._clients = {}
+
+    def client_for(self, manifest: dict):
+        sid = manifest["id"]
+        if sid not in self._clients:
+            self._clients[sid] = self._Client(self.master.pseudonym("agent|" + sid, self.level),
+                                              min_pq_level=87 if self.level != 65 else 65,
+                                              cnsa_strict=self.level == "cnsa")
+        return self._clients[sid]
+
+    def id_for(self, manifest: dict) -> str:
+        return self.client_for(manifest).ident.id
+
+    def discover(self, base_url: str) -> dict:
+        return self._Client(Identity(), require_pq=True).discover(base_url)
+
+    def call(self, base_url, manifest, capability, args, mandate=None, pulse=None):
+        return self.client_for(manifest).call(base_url, manifest, capability, args, mandate, pulse)
+
+
+def leash_seed(master: "MasterSecret", service_id: str, label: str = "") -> bytes:
+    """Graine de laisse propre à un service : les battements ne permettent pas de relier deux services."""
+    return _okm(master._raw, "laisse|" + service_id + "|" + label, "laisse", 32)

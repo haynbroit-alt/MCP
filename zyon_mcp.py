@@ -2,7 +2,7 @@
 Les mandats sont émis par l'humain (wallet.json, hors du LLM) ; l'agent ne cite qu'un mandate_id.
 
 Usage : zyon-mcp   (serveur MCP sur stdio ; à lancer par un client MCP, pas à la main)
-Variables : ZYON_AGENT_KEY (défaut agent.key), ZYON_WALLET (défaut wallet.json), relatifs au dossier courant.
+Variables : ZYON_AGENT_KEY (défaut agent.key), ZYON_WALLET (défaut wallet.json), ZYON_PULSES (défaut battements.json), relatifs au dossier courant.
 Outils : zyon_whoami() ; zyon_discover(url, expect_id="") ; zyon_list_mandates() ;
          zyon_call(url, capability, args, mandate_id="")"""
 import json, os
@@ -17,6 +17,7 @@ def _agent():                       # créée au premier usage : « zyon-mcp --h
         _client = ZyonClient(Identity.load_or_create(os.environ.get("ZYON_AGENT_KEY", "agent.key")))
     return _client
 WALLET = os.environ.get("ZYON_WALLET", "wallet.json")
+PULSES = os.environ.get("ZYON_PULSES", "battements.json")   # battements de laisse posés par l'humain (jamais la graine)
 _manifests = {}
 
 def _wallet():
@@ -58,7 +59,10 @@ def zyon_call(url: str, capability: str, args: dict, mandate_id: str = "") -> di
     if mandate_id and mandate is None:
         return {"ok": False, "error": "mandate_not_in_wallet"}
     try:
-        rec = _agent().call(url, _manifests[url], capability, args, mandate)
+        pulse = None
+        if mandate and "leash" in mandate.get("body", {}) and os.path.exists(PULSES):
+            with open(PULSES) as f: pulse = json.load(f).get(mandate_id)
+        rec = _agent().call(url, _manifests[url], capability, args, mandate, pulse)
     except ZyonError as e:
         return {"ok": False, "error": str(e)}
     return {"ok": True, "verified": True, "receipt": rec}

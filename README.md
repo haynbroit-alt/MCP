@@ -124,6 +124,29 @@ zyon-wallet show f42               # relit le mandat SIGNÉ, signature vérifié
 
 Le langage est volontairement strict : mot inconnu, ligne en double, plafond négatif ou infini, durée hors limites, lettre déguisée (cyrillique) ou caractère invisible = refus. `show` réécrit le texte depuis le mandat signé, jamais depuis un texte fourni par l'agent.
 
+## La laisse : l'agent n'agit que tant que l'humain est là
+
+Un mandat peut porter une **laisse** : chaque jour (ou chaque heure), l'humain donne à l'agent un « battement » que lui seul peut produire. Sans battement frais, le mandat ne vaut plus rien, **chez tous les services à la fois, sans les contacter**, même hors ligne.
+
+```
+mandat
+agent    zyon:AbC...
+service  zyon:XyZ...
+autorise payer_facture
+plafond  250
+duree    30j
+laisse   30 x 1j       # un battement par jour pendant 30 jours
+```
+
+```
+zyon-wallet zml facture.zml f42   # signe ; la graine secrète reste dans laisse.json (jamais lu par l'agent)
+zyon-wallet pulse f42             # battement du jour, posé dans battements.json pour l'agent
+```
+
+À quoi ça sert : téléphone volé, humain injoignable, agent qui dérape, clé d'agent copiée. Il suffit d'arrêter de battre : au plus une période plus tard, l'agent n'a plus aucun pouvoir. Technique : chaîne de hachage SHA-384 (post-quantique, sans signature supplémentaire), le battement de demain est impossible à calculer depuis celui d'aujourd'hui.
+
+Anonymat de l'agent : `zyon_anonyme.PseudonymousAgent` donne aussi à l'agent un ID différent chez chaque service. Avec les pseudonymes humains et une laisse dérivée par service, deux services ne partagent plus aucun identifiant.
+
 ## Expérimental : un pseudonyme par service
 
 Un seul secret maître (32 octets, jamais montré) donne à l'humain une identité **différente chez chaque service**. Les services ne peuvent plus recouper ses achats en comparant les ID. Rien à stocker par service, et le protocole ne change pas.
@@ -160,6 +183,7 @@ python3 test_horodatage.py    # heure prouvée par témoins (expérimental)
 python3 test_cnsa.py          # niveau ML-DSA-87
 python3 test_langage.py       # langage ZML
 python3 test_anonyme.py       # pseudonymes par service (expérimental)
+python3 test_laisse.py        # laisse (battement humain) et anonymat de l'agent
 zyon-wallet id                                                 # ton ID humain
 python3 demo_shop.py 8765 <TON_ID> &                           # boutique fictive (fichier du dépôt)
 # brancher zyon-mcp comme serveur MCP stdio dans ton client (même ZYON_WALLET que zyon-wallet), puis demander zyon_whoami

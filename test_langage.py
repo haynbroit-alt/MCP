@@ -66,4 +66,19 @@ autre = json.loads(json.dumps(m)); autre["body"]["iss"] = Identity().id
 check("adversarial : explain refuse un émetteur qui ne correspond pas à la clé", code(lambda: explain(autre)) == "zml_signature_invalide")
 check("adversarial : explain refuse un objet quelconque", code(lambda: explain({"body": 1})) == "zml_signature_invalide")
 
+# ---------- laisse dans ZML ----------
+import os as _os
+from zyon import pulse as _pulse
+pl = parse(zml(["laisse 30 x 1j"]))
+check("laisse : lue (30 périodes d'un jour)", pl["leash"] == (30, 86400))
+g = _os.urandom(32); ml = compile_mandate(zml(["laisse 30 x 1j"]), humain, leash_seed=g)
+check("laisse : affichée par explain (ce que tu lis = ce que tu signes)", "laisse   30 x 1j" in explain(ml))
+check("laisse : aller-retour parse(render) conserve la laisse", parse(render(ml["body"]))["leash"] == (30, 86400))
+check("laisse : mandat ZML avec laisse accepté avec le battement",
+      agent.call(url, mf, "payer", {"iban": "x", "facture": "y", "amount": 1}, ml, pulse=_pulse(g, ml["body"]["leash"]))["result"] == {"payé": "y"})
+check("adversarial : laisse sans graine refusée", code(lambda: compile_mandate(zml(["laisse 3 x 1j"]), humain)) == "zml_laisse_graine_manquante")
+for v in ("0 x 1j", "3651 x 1j", "3 x 30s", "trois x 1j", "3x", "3 x 1j x 2"):
+    check(f"adversarial : laisse « {v} » refusée", (code(lambda: parse(zml([f"laisse {v}"]))) or "").startswith("zml_"))
+check("adversarial : deux laisses refusées", (code(lambda: parse(zml(["laisse 3 x 1j", "laisse 300 x 1j"]))) or "").startswith("zml_directive_double"))
+
 print(f"\n{PASS} OK / {FAIL} ECHEC"); sys.exit(1 if FAIL else 0)
