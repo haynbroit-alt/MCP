@@ -26,7 +26,7 @@ OAuth répond « cette appli a accès à ton compte ». Zyon répond « cet agen
 
 ## Démarrage (Python 3.10+, `pip install -r requirements.txt`, `cryptography` ≥ 50 pour ML-DSA)
 ```bash
-python3 test_zyon.py      # 68 tests du cœur (attaques comprises)
+python3 test_zyon.py      # 69 tests du cœur (attaques comprises)
 python3 test_mcp.py       # 14 tests de bout en bout, 4 processus séparés
 ```
 Démo manuelle :

@@ -166,6 +166,13 @@ before = len(shop.log)
 ts = [_th.Thread(target=lambda: agent.call(url, mf, "search", {"query": "cas"})) for _ in range(20)]
 [t.start() for t in ts]; [t.join() for t in ts]
 check("20 appels simultanés : numéros uniques et chaîne intacte", len(shop.log) == before + 20 and verify_chain(mf["pub"], shop.log))
+load_errs, before = [], len(shop.log)
+def _hit():
+    try: agent.call(url, mf, "search", {"query": "cas"})
+    except Exception as e: load_errs.append(type(e).__name__)
+ts = [_th.Thread(target=_hit) for _ in range(300)]
+[t.start() for t in ts]; [t.join() for t in ts]
+check(f"300 appels simultanés : aucune connexion perdue ({len(load_errs)} échec)", not load_errs and len(shop.log) == before + 300 and verify_chain(mf["pub"], shop.log))
 d3 = _tf.mkdtemp(); k3, st3 = _os.path.join(d3, "s.key"), _os.path.join(d3, "st.json")
 s3 = ZyonService("B", shop.caps, [human.id], Identity.load_or_create(k3), st3); u3 = s3.serve(); mf3 = agent.discover(u3)
 agent.call(u3, mf3, "search", {"query": "cas"}); r_a = agent.last_signed_receipt
