@@ -74,6 +74,31 @@ t = time.time(); Lmax, gmax = new_leash(3650, 60, t0=time.time() - 3649 * 60 - 1
 p = pulse(gmax, Lmax); check_leash(Lmax, p)
 check(f"coût maximal de vérification raisonnable ({(time.time() - t) * 1000:.0f} ms pour 3650 périodes)", time.time() - t < 1.0)
 
+# ---------- faille de la période 0 (trouvée en test réel, 7 déc. 2026) ----------
+# v1 : ancre = H^n(graine), donc battement de la période 0 = ancre, que l'agent lit dans son propre mandat.
+J1, gj = new_leash(30, JOUR, t0=time.time() - 3600)
+check("v2 : nouvelle laisse marquée v=2", J1.get("v") == 2)
+check("adversarial : ancre publique présentée comme battement du jour 1 -> refus",
+      code(lambda: check_leash(J1, J1["anchor"])) == "leash_pulse_stale")
+check("v2 : battement du jour 1 différent de l'ancre", pulse(gj, J1) != J1["anchor"])
+check("v2 : battement du jour 1 accepté", code(lambda: check_leash(J1, pulse(gj, J1))) is None)
+check("v2 : battement du jour 1 accepté par le service",
+      agent.call(url, mf, "buy", args, make_mandate(humain, agent.ident.id, mf["id"], ["buy"], 10, 3600, leash=J1), pulse=pulse(gj, J1))["result"] == {"ok": "x"})
+from zyon import _chain
+V1 = {"anchor": _chain(gj, 30).hex(), "t0": J1["t0"], "period": JOUR, "n": 30, "h": "sha384"}   # ancien format
+check("adversarial : laisse v1, période 0, ancre comme battement -> refus",
+      code(lambda: check_leash(V1, V1["anchor"])) == "leash_first_period_public")
+check("laisse v1 : l'humain ne peut pas émettre le battement public de la période 0", code(lambda: pulse(gj, V1)) == "leash_first_period_public")
+check("laisse v1 : encore acceptée à partir de la période 1",
+      code(lambda: check_leash(V1, pulse(gj, V1, 1), now=V1["t0"] + JOUR + 5)) is None)
+check("adversarial : laisse v1, ancre présentée en période 1 -> refus",
+      code(lambda: check_leash(V1, V1["anchor"], now=V1["t0"] + JOUR + 5)) == "leash_pulse_stale")
+for nom, val in (("v=1", 1), ("v=3", 3), ("v=True", True), ("v=\"2\"", "2"), ("v=2.0", 2.0)):
+    bad = dict(J1); bad["v"] = val
+    check(f"adversarial : laisse « {nom} » refusée", code(lambda: check_leash(bad, pulse(gj, J1))) == "leash_invalid")
+check("adversarial : retirer v d'une laisse v2 la fait basculer en v1 -> battement refusé",
+      code(lambda: check_leash({k: x for k, x in J1.items() if k != "v"}, pulse(gj, J1))) in ("leash_first_period_public", "leash_pulse_stale"))
+
 # ---------- anonymat de l'agent ----------
 cerveau, moi = MasterSecret(), MasterSecret()
 A = ZyonService("A", caps, []); B = ZyonService("B", caps, []); ua, ub = A.serve(), B.serve()

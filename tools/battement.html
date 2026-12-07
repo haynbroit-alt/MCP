@@ -153,7 +153,9 @@ async function chain(v, k) {
 function parseLeash(t) {
   let L; try { L = JSON.parse(t); } catch { throw "La laisse n'est pas un JSON valide."; }
   const keys = L && typeof L === "object" && !Array.isArray(L) ? Object.keys(L).sort().join() : "";
-  if (keys !== "anchor,h,n,period,t0" || L.h !== "sha384") throw "La laisse doit contenir exactement anchor, t0, period, n, h.";
+  if (keys === "anchor,h,n,period,t0,v") { if (L.v !== 2) throw "Version de laisse inconnue."; }
+  else if (keys !== "anchor,h,n,period,t0") throw "La laisse doit contenir exactement anchor, t0, period, n, h (et v).";
+  if (L.h !== "sha384") throw "Hachage inconnu.";
   if (!Number.isInteger(L.n) || L.n < 1 || L.n > 3650) throw "Nombre de périodes invalide (1 à 3650).";
   if (!Number.isInteger(L.period) || L.period < 60) throw "Période invalide (60 s minimum).";
   if (typeof L.t0 !== "number" || !isFinite(L.t0)) throw "Début (t0) invalide.";
@@ -193,12 +195,14 @@ async function compute() {
   setState("", "Calcul…");
   const now = Date.now() / 1000, i = Math.floor((now - L.t0) / L.period);
   // le secret doit redonner l'ancre : on vérifie la chaîne entière
+  const v2 = L.v === 2, depth = v2 ? L.n + 1 : L.n;
   const p = (i >= 0 && i < L.n) ? await chain(unhex(seed), L.n - i) : null;
-  const top = p ? await chain(p, i) : await chain(unhex(seed), L.n);
+  const top = p ? await chain(p, v2 ? i + 1 : i) : await chain(unhex(seed), depth);
   if (hex(top) !== L.anchor) { resetRead(); setState("bad", "Ce secret ne correspond pas à cette laisse"); return; }
   remember(seed, L);
   if (i < 0) { resetRead(); drawCells(L, -1); setState("", "Laisse pas encore commencée"); $("sub").textContent = "Début : " + fmtDate(L.t0); return; }
   if (i >= L.n) { resetRead(); drawCells(L, L.n); setState("bad", "Laisse terminée : créez-en une nouvelle"); $("big").textContent = L.n + " / " + L.n; return; }
+  if (!v2 && i === 0) { resetRead(); drawCells(L, 0); setState("bad", "Ancienne laisse : jour 1 non protégé"); $("sub").textContent = "Le code du jour 1 est public. Revenez demain, ou créez une nouvelle laisse."; return; }
   cur = { L, i, pulse: hex(p) };
   $("big").textContent = (i + 1) + " / " + L.n;
   $("pulse").textContent = cur.pulse;
@@ -235,7 +239,7 @@ async function create() {
   let t0 = Math.floor(Date.now() / 1000);
   if ($("cs").value === "mid") { const d = new Date(); d.setHours(0, 0, 0, 0); t0 = Math.floor(d.getTime() / 1000); }
   const seed = crypto.getRandomValues(new Uint8Array(32));
-  const L = { anchor: hex(await chain(seed, n)), t0, period, n, h: "sha384" };
+  const L = { anchor: hex(await chain(seed, n + 1)), t0, period, n, h: "sha384", v: 2 };
   $("oSeed").value = hex(seed); $("oLeash").value = JSON.stringify(L); $("out").hidden = false;
 }
 

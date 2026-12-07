@@ -282,8 +282,9 @@ def new_leash(periods: int, period_s: int, t0: float | None = None, seed: bytes 
     if isinstance(period_s, bool) or not (isinstance(period_s, int) and period_s >= LEASH_MIN_PERIOD_S):  raise ZyonError("leash_invalid")
     seed = seed if seed is not None else secrets.token_bytes(32)
     if not isinstance(seed, bytes) or len(seed) != 32:                        raise ZyonError("leash_invalid")
-    leash = {"anchor": _chain(seed, periods).hex(), "t0": float(t0 if t0 is not None else time.time()),
-             "period": period_s, "n": periods, "h": "sha384"}
+    # v2 : ancre = H^(n+1)(graine). Le battement de la période 0 vaut H^n(graine), jamais l'ancre publique.
+    leash = {"anchor": _chain(seed, periods + 1).hex(), "t0": float(t0 if t0 is not None else time.time()),
+             "period": period_s, "n": periods, "h": "sha384", "v": 2}
     return leash, seed
 
 def leash_period(leash: dict, now: float | None = None) -> int:
@@ -293,10 +294,16 @@ def pulse(seed: bytes, leash: dict, i: int | None = None) -> str:
     """Battement de la période i (défaut : maintenant). Seul le détenteur du secret peut le calculer."""
     i = leash_period(leash) if i is None else i
     if not (0 <= i < leash["n"]): raise ZyonError("leash_expired")
+    if i == 0 and leash.get("v") != 2: raise ZyonError("leash_first_period_public")
     return _chain(seed, leash["n"] - i).hex()
 
 def _leash_struct(leash) -> None:
-    if not isinstance(leash, dict) or set(leash) != {"anchor", "t0", "period", "n", "h"} or leash["h"] != "sha384":
+    # v1 (ancienne, 5 champs) : ancre = H^n(graine), donc battement de la période 0 = ancre PUBLIQUE -> refusé.
+    # v2 (6 champs, "v": 2)   : ancre = H^(n+1)(graine), aucune période n'est publique.
+    if not isinstance(leash, dict) or leash.get("h") != "sha384": raise ZyonError("leash_invalid")
+    if set(leash) == {"anchor", "t0", "period", "n", "h", "v"}:
+        if type(leash["v"]) is not int or leash["v"] != 2: raise ZyonError("leash_invalid")
+    elif set(leash) != {"anchor", "t0", "period", "n", "h"}:
         raise ZyonError("leash_invalid")
     n, p = leash["n"], leash["period"]
     if not (isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= LEASH_MAX_PERIODS): raise ZyonError("leash_invalid")
@@ -315,8 +322,11 @@ def check_leash(leash, pulse_hex, now: float | None = None) -> None:
     try: v = bytes.fromhex(pulse_hex) if isinstance(pulse_hex, str) else None
     except ValueError: v = None
     if v is None or len(v) != 48:                                  raise ZyonError("leash_pulse_missing")
-    # battement d'il y a une période ou plus : H^i(v) n'atteint pas l'ancre -> refus (pas de délai de grâce)
-    if not secrets.compare_digest(_chain(v, i).hex(), leash["anchor"]): raise ZyonError("leash_pulse_stale")
+    v2 = leash.get("v") == 2
+    # v1, période 0 : le battement attendu EST l'ancre, lisible par l'agent dans le mandat -> jamais accepté
+    if not v2 and i == 0:                                          raise ZyonError("leash_first_period_public")
+    # battement d'il y a une période ou plus : n'atteint pas l'ancre -> refus (pas de délai de grâce)
+    if not secrets.compare_digest(_chain(v, i + 1 if v2 else i).hex(), leash["anchor"]): raise ZyonError("leash_pulse_stale")
 
 
 def make_revocation(user: Identity, service_id: str, nonce: str):
