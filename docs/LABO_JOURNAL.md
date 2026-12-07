@@ -118,3 +118,10 @@ Mesures sur la machine de test (Linux, Python 3.12). PROUVÉ = mesuré ou testé
 - **Résultat (PROUVÉ, testé).** `test_garde.py` : 18 tests, 0 échec (fichier de battements absent ou corrompu, battement d'une autre laisse, laisse terminée, mode inconnu, laisse mal formée).
 - **Limite (PROUVÉ par construction).** Garde interne = fusible contre une panne ou un humain absent, pas contre un agent compromis qui l'ignore.
 
+
+## EXP-13 — Faille de la période 0 de la laisse (7 décembre 2026)
+- **Constat (PROUVÉ en test réel)** : en v1, l'ancre vaut H^n(graine) et le battement de la période i vaut H^(n−i)(graine). À i = 0, le battement **est** l'ancre, écrite dans le mandat que l'agent lit. Pendant toute la première période, un agent pouvait donc se fabriquer le battement sans l'humain.
+- **Découverte** : en vérifiant un battement transmis lors du test en mode observe d'un agent réel : il était identique à l'ancre.
+- **Correction** : laisse v2 (`"v": 2`), ancre = H^(n+1)(graine), vérification H^(i+1)(battement) = ancre. Aucun battement n'est public. Les laisses v1 restent lues mais leur période 0 est refusée (`leash_first_period_public`) ; à partir de la période 1, elles restent sûres.
+- **Tests** : 15 nouveaux tests dans `test_laisse.py` (ancre présentée comme battement, versions invalides, v1 en période 0 et 1) ; page `tools/battement.html` vérifiée contre Python dans les deux sens.
+- **Leçon** : une chaîne de hachage doit toujours garder un cran entre l'ancre publique et le premier secret révélé.

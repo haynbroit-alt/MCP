@@ -153,6 +153,8 @@ Anonymat de l'agent : `zyon_anonyme.PseudonymousAgent` donne aussi à l'agent un
 
 **Page Battement** (`tools/battement.html`) : une page pour téléphone qui crée une laisse et calcule le battement du jour dans le navigateur (SHA-384, même chaîne que `zyon.pulse`). Le secret ne quitte pas l'appareil.
 
+> Laisse v2 (7 déc. 2026) : l'ancre est H^(n+1)(graine), aucun battement n'est égal à l'ancre publique. Les anciennes laisses (sans `"v"`) refusent leur première période. Détail : `docs/LABO_JOURNAL.md`, EXP-13.
+
 ## Expérimental : un pseudonyme par service
 
 Un seul secret maître (32 octets, jamais montré) donne à l'humain une identité **différente chez chaque service**. Les services ne peuvent plus recouper ses achats en comparant les ID. Rien à stocker par service, et le protocole ne change pas.
